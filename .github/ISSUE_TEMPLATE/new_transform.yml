@@ -1,0 +1,40 @@
+name: New transform / data source
+description: Propose a new transform (lookup) or data source
+labels: ["transform", "enhancement"]
+body:
+  - type: input
+    id: name
+    attributes:
+      label: Transform
+      placeholder: "e.g. Domain -> URLs [urlscan.io]"
+    validations:
+      required: true
+  - type: input
+    id: io
+    attributes:
+      label: Input entity type(s) -> output entity type(s)
+      placeholder: "Domain, DNSName -> URL, IPv4"
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: Data source
+      description: API documentation link, whether an API key is needed, free-tier limits, terms of use.
+    validations:
+      required: true
+  - type: checkboxes
+    id: ethics
+    attributes:
+      label: Ground rules
+      options:
+        - label: The source is public and its terms allow automated lookups
+          required: true
+        - label: It does not bypass logins, paywalls, CAPTCHAs or other access controls
+          required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contributing
+      options:
+        - label: I'd like to implement this (see docs/ADDING_A_TRANSFORM.md)

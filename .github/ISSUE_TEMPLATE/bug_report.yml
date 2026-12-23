@@ -1,0 +1,51 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! **Please don't paste API keys, or private data about real people.**
+        Security problems go to the private channel described in SECURITY.md, not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Drop a Domain entity, value example.com
+        2. Run "To IP Address [DNS]"
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Output log
+      description: Copy the relevant lines from the Output panel (or the terminal when using --run).
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: mThreads version
+      description: Help → About, or the release you downloaded / the commit you built.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Windows, Linux (X11), Linux (Wayland), Other]
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: Sample file (optional)
+      description: For import/export bugs, attach a small, sanitised file that shows the problem.

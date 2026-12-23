@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=mThreads
+GenericName=OSINT Link Analysis
+Comment=Open-source OSINT link-analysis graph tool
+Exec=mthreads %f
+Icon=applications-science
+Terminal=false
+Categories=Network;Security;Utility;
+MimeType=application/x-mthreads;
+Keywords=osint;graph;investigation;link-analysis;

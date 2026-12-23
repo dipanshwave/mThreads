@@ -1,0 +1,16 @@
+/target
+*.mthx
+*.madhu
+
+# machine-local cargo settings (e.g. a custom TEMP dir)
+/.cargo/config.toml
+
+# editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# python
+__pycache__/
