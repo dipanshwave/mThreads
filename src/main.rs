@@ -96,6 +96,25 @@ fn cli(args: &[String]) -> bool {
             run_machine_headless(&s, &args[2], &args[3], &args[4], &args[5]);
             true
         }
+        // `--record-demo` is handled in main() and opens the GUI on purpose.
+        Some("--record-demo") => false,
+        // Any other `--flag` (unknown, or missing its arguments) prints usage
+        // instead of silently opening the GUI.
+        Some(a) if a.starts_with("--") => {
+            eprintln!(
+                "mThreads: unknown option or missing arguments: {}\n\n\
+                 Usage:\n  \
+                 mthreads [file.mthx]                                  open the GUI\n  \
+                 mthreads --list                                       list transforms\n  \
+                 mthreads --run <transform-id> <EntityType> <value>    run one transform\n  \
+                 mthreads --table <file>                               preview a table file\n  \
+                 mthreads --convert <in> <out>                         convert between formats\n  \
+                 mthreads --machine <name> <EntityType> <value> <out>  run a machine headless\n  \
+                 mthreads --record-demo <dir>                          record the README demo",
+                args[1..].join(" ")
+            );
+            true
+        }
         _ => false,
     }
 }

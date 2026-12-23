@@ -1,6 +1,7 @@
 //! The user interface.
 
 mod demo;
+mod theme;
 
 use crate::extract;
 use crate::formats;
@@ -226,11 +227,7 @@ impl App {
         } else {
             Settings::load()
         };
-        cc.egui_ctx.set_visuals(if settings.dark_mode {
-            egui::Visuals::dark()
-        } else {
-            egui::Visuals::light()
-        });
+        theme::apply(&cc.egui_ctx, settings.dark_mode);
         let mut app = App {
             egui_ctx: cc.egui_ctx.clone(),
             graph: Graph::default(),
@@ -1288,11 +1285,7 @@ impl App {
         if let Err(e) = self.settings.save() {
             self.push_log(format!("Could not save settings: {}", e));
         }
-        self.egui_ctx.set_visuals(if self.settings.dark_mode {
-            egui::Visuals::dark()
-        } else {
-            egui::Visuals::light()
-        });
+        theme::apply(&self.egui_ctx, self.settings.dark_mode);
         self.rebuild();
         self.push_log("Settings saved.".into());
     }
@@ -1430,13 +1423,9 @@ impl App {
             self.fit_request = false;
         }
         let dark = ui.visuals().dark_mode;
-        let bg = if dark {
-            Color32::from_rgb(24, 26, 31)
-        } else {
-            Color32::from_rgb(248, 249, 251)
-        };
+        let cc = theme::canvas(dark);
         let fg = ui.visuals().text_color();
-        painter.rect_filled(rect, 0.0, bg);
+        painter.rect_filled(rect, 0.0, cc.bg);
         let center = rect.center();
 
         // zoom around cursor
@@ -1454,20 +1443,16 @@ impl App {
         let from_s = |p: Pos2| -> Pos2 { ((p - center - pan) / zoom).to_pos2() };
 
         // dot grid
-        let step = 60.0 * zoom;
+        let step = 48.0 * zoom;
         if step >= 14.0 {
-            let dot = if dark {
-                Color32::from_gray(45)
-            } else {
-                Color32::from_gray(215)
-            };
+            let dot = cc.grid;
             let ox = (center.x + pan.x).rem_euclid(step);
             let oy = (center.y + pan.y).rem_euclid(step);
             let mut x = rect.left() + ox;
             while x < rect.right() {
                 let mut y = rect.top() + oy;
                 while y < rect.bottom() {
-                    painter.circle_filled(Pos2::new(x, y), 1.0, dot);
+                    painter.circle_filled(Pos2::new(x, y), 1.1, dot);
                     y += step;
                 }
                 x += step;
@@ -1622,13 +1607,46 @@ impl App {
             }
         }
 
-        // ---- draw edges ----
-        let edge_col = if dark {
-            Color32::from_gray(120)
+        // ---- focus: the hovered node (or a small selection) and its neighbours stand out ----
+        let hovered: Option<usize> = if matches!(self.drag, Drag::None) {
+            pointer.filter(|p| rect.contains(*p)).and_then(&hit)
         } else {
-            Color32::from_gray(150)
+            None
         };
-        let hl_col = Color32::from_rgb(255, 150, 40);
+        let mut focus: HashSet<usize> = HashSet::new();
+        if let Some(h) = hovered {
+            focus.insert(h);
+        } else if !self.selected.is_empty() && self.selected.len() <= 12 {
+            for (i, n) in nodes.iter().enumerate() {
+                if n.members.iter().any(|m| self.selected.contains(m)) {
+                    focus.insert(i);
+                }
+            }
+        }
+        let mut near = focus.clone();
+        for e in &edges {
+            if focus.contains(&e.a) {
+                near.insert(e.b);
+            }
+            if focus.contains(&e.b) {
+                near.insert(e.a);
+            }
+        }
+        let dim_others = !focus.is_empty() && nodes.len() > 2 && near.len() < nodes.len();
+        let all_link_labels = self.show_link_labels && zoom > 0.8 && edges.len() <= 80;
+
+        // a text label on a rounded, semi-transparent pill so it stays readable over links
+        let pill =
+            |pos: Pos2, align: Align2, text: String, size: f32, color: Color32, bg: Color32| {
+                let galley = painter.layout_no_wrap(text, FontId::proportional(size), color);
+                let sz = galley.size();
+                let r = align.anchor_size(pos, sz + vec2(10.0, 4.0));
+                painter.rect_filled(r, 5.0, bg);
+                painter.galley(r.min + vec2(5.0, 2.0), galley, color);
+            };
+
+        // ---- draw edges ----
+        let hl_col = theme::WARN;
         for e in &edges {
             let (na, nb) = (&nodes[e.a], &nodes[e.b]);
             let (pa, pb) = (to_s(na.pos), to_s(nb.pos));
@@ -1641,50 +1659,63 @@ impl App {
                 continue;
             }
             let dir = v / len;
-            let s = pa + dir * na.radius * zoom;
-            let t = pb - dir * (nb.radius * zoom + 2.0);
+            let s = pa + dir * (na.radius * zoom + 1.0);
+            let t = pb - dir * (nb.radius * zoom + 3.0);
             let in_path =
                 self.highlight.contains(&na.members[0]) && self.highlight.contains(&nb.members[0]);
             let selected_link = e.link.is_some() && e.link == self.sel_link;
+            let touches = focus.contains(&e.a) || focus.contains(&e.b);
             let col = if in_path {
                 hl_col
             } else if selected_link {
-                Color32::from_rgb(90, 170, 255)
+                theme::ACCENT_SOFT
+            } else if dim_others && touches {
+                theme::ACCENT_SOFT.gamma_multiply(0.85)
+            } else if dim_others {
+                cc.edge_dim
             } else {
-                e.color.map(c32).unwrap_or(edge_col)
+                e.color.map(c32).unwrap_or(cc.edge)
             };
-            let w =
-                (e.thick * zoom.sqrt()).max(1.0) * if in_path || selected_link { 2.0 } else { 1.0 };
+            let strong = in_path || selected_link || (dim_others && touches);
+            let w = (e.thick * zoom.sqrt()).clamp(0.8, 4.0) * if strong { 1.7 } else { 1.0 };
             if e.manual {
                 painter.extend(Shape::dashed_line(&[s, t], Stroke::new(w, col), 6.0, 4.0));
             } else {
                 painter.line_segment([s, t], Stroke::new(w, col));
             }
-            let ah = (9.0 * zoom.sqrt()).clamp(5.0, 14.0);
+            let ah = (8.0 * zoom.sqrt()).clamp(5.0, 12.0) * if strong { 1.2 } else { 1.0 };
             let perp = vec2(-dir.y, dir.x);
             painter.add(Shape::convex_polygon(
                 vec![
                     t,
-                    t - dir * ah + perp * ah * 0.5,
-                    t - dir * ah - perp * ah * 0.5,
+                    t - dir * ah + perp * ah * 0.45,
+                    t - dir * ah - perp * ah * 0.45,
                 ],
                 col,
                 Stroke::NONE,
             ));
-            if self.show_link_labels && !e.label.is_empty() && zoom > 0.45 {
+            let show_label = !e.label.is_empty()
+                && zoom > 0.35
+                && (selected_link || (dim_others && touches) || (all_link_labels && !dim_others));
+            if show_label {
                 let mid = s + (t - s) * 0.5;
-                painter.text(
+                pill(
                     mid,
-                    Align2::CENTER_BOTTOM,
+                    Align2::CENTER_CENTER,
                     truncate(&e.label, 30),
-                    FontId::proportional((9.5 * zoom.sqrt()).clamp(8.0, 13.0)),
-                    fg.gamma_multiply(0.65),
+                    (9.5 * zoom.sqrt()).clamp(9.0, 12.5),
+                    if strong {
+                        cc.label
+                    } else {
+                        cc.label.gamma_multiply(0.75)
+                    },
+                    cc.label_bg,
                 );
             }
         }
 
         // ---- draw nodes ----
-        for n in &nodes {
+        for (idx, n) in nodes.iter().enumerate() {
             let p = to_s(n.pos);
             let r = n.radius * zoom;
             if !rect.expand(r + 120.0).contains(p) {
@@ -1693,37 +1724,62 @@ impl App {
             let (col, glyph, _) = self.type_info(&n.etype);
             let sel = n.members.iter().any(|m| self.selected.contains(m));
             let hl = n.members.iter().any(|m| self.highlight.contains(m));
+            let is_hover = hovered == Some(idx);
+            let faded = dim_others && !near.contains(&idx);
+            let a = if faded { 0.22 } else { 1.0 };
+            let col = col.gamma_multiply(a);
+            if !faded && r > 4.0 {
+                painter.circle_filled(p + vec2(0.0, 1.0 + r * 0.1), r * 1.05, cc.shadow);
+            }
+            if sel {
+                painter.circle_filled(
+                    p,
+                    r + 6.0 * zoom.sqrt().clamp(0.7, 1.4),
+                    theme::ACCENT.gamma_multiply(0.28),
+                );
+            }
             if let Some(b) = n.bookmark {
                 painter.circle_stroke(
                     p,
                     r + 4.0 * zoom.max(0.6),
-                    Stroke::new(3.0_f32, c32(BOOKMARKS[b % 5].1)),
+                    Stroke::new(3.0_f32, c32(BOOKMARKS[b % 5].1).gamma_multiply(a)),
                 );
             }
             if n.group.is_some() {
                 painter.circle_filled(p + vec2(5.0, -5.0) * zoom, r, col.gamma_multiply(0.45));
                 painter.circle_filled(p + vec2(2.5, -2.5) * zoom, r, col.gamma_multiply(0.7));
             }
-            let stroke = if sel {
-                Stroke::new(
-                    3.0_f32,
-                    if dark {
-                        Color32::WHITE
-                    } else {
-                        Color32::from_rgb(20, 90, 220)
-                    },
-                )
+            painter.circle_filled(p, r, col);
+            if r > 6.0 && !faded {
+                // soft highlight for a bit of depth
+                painter.circle_filled(
+                    p - vec2(r * 0.28, r * 0.32),
+                    r * 0.55,
+                    Color32::from_white_alpha(26),
+                );
+            }
+            let ring = if sel {
+                Stroke::new(2.5_f32, cc.select)
             } else if hl {
                 Stroke::new(3.0_f32, hl_col)
+            } else if is_hover {
+                Stroke::new(
+                    2.0_f32,
+                    if dark {
+                        Color32::from_white_alpha(210)
+                    } else {
+                        Color32::from_black_alpha(160)
+                    },
+                )
             } else {
-                Stroke::new(1.0_f32, Color32::from_black_alpha(90))
+                Stroke::new(1.0_f32, Color32::from_black_alpha((70.0 * a) as u8))
             };
-            painter.circle(p, r, col, stroke);
+            painter.circle_stroke(p, r, ring);
             if r > 7.0 {
                 let gs = if n.group.is_some() {
                     (r * 0.4).clamp(6.0, 30.0)
                 } else {
-                    (r * 0.62).clamp(6.0, 34.0) / (glyph.chars().count().max(2) as f32 / 2.0).sqrt()
+                    (r * 0.6).clamp(6.0, 32.0) / (glyph.chars().count().max(2) as f32 / 2.0).sqrt()
                 };
                 let text = if n.group.is_some() {
                     n.members.len().to_string()
@@ -1735,24 +1791,34 @@ impl App {
                     Align2::CENTER_CENTER,
                     text,
                     FontId::proportional(gs),
-                    Color32::WHITE,
+                    Color32::WHITE.gamma_multiply(if faded { 0.35 } else { 0.95 }),
                 );
             }
             if n.pinned {
                 painter.circle_filled(
                     p + vec2(r * 0.75, -r * 0.75),
                     (3.0 * zoom).max(2.0),
-                    Color32::from_rgb(230, 60, 60),
+                    theme::ERR,
                 );
             }
-            if self.show_labels && (zoom > 0.3 || sel) {
-                let fs = (11.5 * zoom.sqrt()).clamp(8.5, 16.0);
-                painter.text(
-                    p + vec2(0.0, r + 3.0),
+            if self.show_labels && (zoom > 0.3 || sel || is_hover) && (!faded || zoom > 0.7) {
+                let fs = (11.0 * zoom.sqrt()).clamp(9.5, 15.0);
+                let text = if sel || is_hover {
+                    n.label.clone()
+                } else {
+                    truncate(&n.label, 28)
+                };
+                pill(
+                    p + vec2(0.0, r + 4.0),
                     Align2::CENTER_TOP,
-                    &n.label,
-                    FontId::proportional(fs),
-                    fg,
+                    text,
+                    fs,
+                    if sel || is_hover {
+                        cc.label
+                    } else {
+                        cc.label.gamma_multiply(a * 0.9)
+                    },
+                    cc.label_bg.gamma_multiply(a),
                 );
             }
         }
@@ -1785,26 +1851,59 @@ impl App {
             _ => {}
         }
         if self.graph.entities.is_empty() {
+            // empty state: a small logo and three steps
+            let c = center - vec2(0.0, 70.0);
+            let k = 0.55;
+            let dots = [
+                (vec2(0.0, -40.0), Color32::from_rgb(59, 130, 246), 24.0),
+                (vec2(-50.0, 45.0), Color32::from_rgb(240, 140, 46), 20.0),
+                (vec2(50.0, 45.0), Color32::from_rgb(42, 163, 184), 20.0),
+                (vec2(0.0, 25.0), Color32::from_rgb(168, 85, 247), 13.0),
+            ];
+            for (i, j) in [(0, 1), (0, 2), (1, 2), (0, 3)] {
+                painter.line_segment(
+                    [c + dots[i].0 * k, c + dots[j].0 * k],
+                    Stroke::new(3.0_f32, cc.edge),
+                );
+            }
+            for (o, col, r) in dots {
+                painter.circle_filled(c + o * k, r * k, col);
+            }
             painter.text(
-                center,
+                center + vec2(0.0, -8.0),
                 Align2::CENTER_CENTER,
-                "Drag an entity type from the palette (left) onto the graph,\nor paste text (Ctrl+V) to create entities.\n\nRight-click an entity to run transforms and machines.",
-                FontId::proportional(16.0),
-                fg.gamma_multiply(0.6),
+                "Start an investigation",
+                FontId::proportional(20.0),
+                fg,
             );
+            let steps = [
+                "Drag an entity type from the palette onto the graph",
+                "or paste text with Ctrl+V to create entities from it",
+                "then right-click an entity to run transforms and machines",
+            ];
+            for (i, t) in steps.iter().enumerate() {
+                painter.text(
+                    center + vec2(0.0, 24.0 + i as f32 * 22.0),
+                    Align2::CENTER_CENTER,
+                    *t,
+                    FontId::proportional(14.0),
+                    fg.gamma_multiply(0.6),
+                );
+            }
         }
-        painter.text(
-            rect.left_bottom() + vec2(8.0, -6.0),
+        pill(
+            rect.left_bottom() + vec2(10.0, -10.0),
             Align2::LEFT_BOTTOM,
             format!(
-                "{} entities · {} links · {} selected · zoom {:.0}%",
+                "{} entities  ·  {} links  ·  {} selected  ·  {:.0}%",
                 self.graph.entities.len(),
                 self.graph.links.len(),
                 self.selected.len(),
                 self.zoom * 100.0
             ),
-            FontId::proportional(11.0),
-            fg.gamma_multiply(0.6),
+            11.0,
+            fg.gamma_multiply(0.7),
+            cc.label_bg,
         );
 
         resp.context_menu(|ui| self.context_menu(ui));
@@ -2133,8 +2232,25 @@ impl App {
     }
 
     fn menu_bar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("menu").show(ctx, |ui| {
+        egui::TopBottomPanel::top("menu")
+            .frame(
+                egui::Frame::side_top_panel(&ctx.style())
+                    .inner_margin(egui::Margin::symmetric(8, 5)),
+            )
+            .show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
+                // brand mark: a tiny version of the logo
+                let (r, p) = ui.allocate_painter(vec2(22.0, 20.0), Sense::hover());
+                let c = r.rect.center();
+                let pts = [c + vec2(0.0, -5.5), c + vec2(-6.0, 5.0), c + vec2(6.0, 5.0)];
+                for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+                    p.line_segment([pts[i], pts[j]], Stroke::new(1.5_f32, Color32::from_gray(140)));
+                }
+                p.circle_filled(pts[0], 3.6, theme::ACCENT);
+                p.circle_filled(pts[1], 3.0, Color32::from_rgb(240, 140, 46));
+                p.circle_filled(pts[2], 3.0, Color32::from_rgb(42, 163, 184));
+                ui.label(RichText::new("mThreads").strong());
+                ui.add_space(6.0);
                 ui.menu_button("File", |ui| {
                     if ui.button("New graph  (Ctrl+N)").clicked() {
                         self.new_graph();
@@ -2424,14 +2540,19 @@ impl App {
     // ---------------- panels ----------------
 
     fn palette_ui(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Entity Palette");
-        ui.add(egui::TextEdit::singleline(&mut self.palette_filter).hint_text("filter types"));
+        ui.add_space(4.0);
+        theme::caption(ui, "Entity palette");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.palette_filter)
+                .hint_text("Search types…")
+                .desired_width(f32::INFINITY),
+        );
         ui.label(
             RichText::new("Drag onto the graph, or click +")
                 .small()
                 .weak(),
         );
-        ui.separator();
+        ui.add_space(2.0);
         let f = self.palette_filter.to_lowercase();
         let mut cats: BTreeMap<String, Vec<EntityType>> = BTreeMap::new();
         for t in &self.types {
@@ -2452,16 +2573,9 @@ impl App {
                         .show(ui, |ui| {
                             for t in list {
                                 ui.horizontal(|ui| {
-                                    if ui
-                                        .small_button("+")
-                                        .on_hover_text("Add to the centre of the graph")
-                                        .clicked()
-                                    {
-                                        add = Some(t.id.clone());
-                                    }
                                     let (r, p) =
-                                        ui.allocate_painter(vec2(18.0, 18.0), Sense::hover());
-                                    p.circle_filled(r.rect.center(), 8.0, c32(t.color));
+                                        ui.allocate_painter(vec2(16.0, 20.0), Sense::hover());
+                                    p.circle_filled(r.rect.center(), 6.5, c32(t.color));
                                     ui.dnd_drag_source(
                                         egui::Id::new(("palette", &t.id)),
                                         t.id.clone(),
@@ -2470,7 +2584,20 @@ impl App {
                                         },
                                     )
                                     .response
+                                    .on_hover_cursor(egui::CursorIcon::Grab)
                                     .on_hover_text(&t.description);
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if ui
+                                                .add(egui::Button::new("+").small().frame(false))
+                                                .on_hover_text("Add to the centre of the graph")
+                                                .clicked()
+                                            {
+                                                add = Some(t.id.clone());
+                                            }
+                                        },
+                                    );
                                 });
                             }
                         });
@@ -2484,7 +2611,7 @@ impl App {
 
     fn log_ui(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.strong("Output");
+            theme::caption(ui, "Output");
             if ui.small_button("Clear").clicked() {
                 self.log.clear();
             }
@@ -2509,7 +2636,9 @@ impl App {
             .show(ui, |ui| {
                 for l in &self.log {
                     let col = if l.contains("ERR ") {
-                        Color32::from_rgb(230, 100, 100)
+                        theme::ERR
+                    } else if l.contains("Done: ") {
+                        theme::OK
                     } else if l.contains("OK  ") {
                         ui.visuals().text_color()
                     } else {
@@ -2521,12 +2650,38 @@ impl App {
     }
 
     fn side_ui(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(2.0);
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.right, RightTab::Details, "Details");
-            ui.selectable_value(&mut self.right, RightTab::Run, "Run");
-            ui.selectable_value(&mut self.right, RightTab::Overview, "Overview");
-            ui.selectable_value(&mut self.right, RightTab::Investigate, "Investigate");
+            ui.spacing_mut().item_spacing.x = 16.0;
+            for (tab, name) in [
+                (RightTab::Details, "Details"),
+                (RightTab::Run, "Run"),
+                (RightTab::Overview, "Overview"),
+                (RightTab::Investigate, "Investigate"),
+            ] {
+                let on = self.right == tab;
+                let txt = if on {
+                    RichText::new(name).strong().color(theme::ACCENT_SOFT)
+                } else {
+                    RichText::new(name)
+                };
+                let r = ui.add(egui::Button::new(txt).frame(false));
+                if on {
+                    let b = r.rect;
+                    ui.painter().line_segment(
+                        [
+                            b.left_bottom() + vec2(0.0, 3.0),
+                            b.right_bottom() + vec2(0.0, 3.0),
+                        ],
+                        Stroke::new(2.0_f32, theme::ACCENT),
+                    );
+                }
+                if r.clicked() {
+                    self.right = tab;
+                }
+            }
         });
+        ui.add_space(4.0);
         ui.separator();
         let tab = self.right;
         egui::ScrollArea::vertical()
@@ -2939,7 +3094,15 @@ impl App {
             )
             .default_open(true)
             .show(ui, |ui| {
-                if ui.small_button("> run all").clicked() {
+                if ui
+                    .add(
+                        egui::Button::new(
+                            RichText::new("Run all").small().color(theme::ACCENT_SOFT),
+                        )
+                        .frame(false),
+                    )
+                    .clicked()
+                {
                     run = Some(
                         list.iter()
                             .filter(|t| {
@@ -2957,12 +3120,11 @@ impl App {
                         .map(|k| self.settings.key(k).trim().is_empty())
                         .unwrap_or(false);
                     let txt = if missing {
-                        RichText::new(format!("{}  (needs key)", t.name)).weak()
+                        RichText::new(format!("{}  (needs key)", t.name))
                     } else {
                         RichText::new(&t.name)
                     };
-                    if ui
-                        .add_sized([ui.available_width(), 20.0], egui::Button::new(txt))
+                    if theme::run_row(ui, txt, !missing)
                         .on_hover_text(format!(
                             "{}\nInputs: {}\nid: {}",
                             t.desc,
@@ -2981,8 +3143,7 @@ impl App {
             .default_open(true)
             .show(ui, |ui| {
                 for (i, m) in self.machines.iter().enumerate() {
-                    if ui
-                        .add_sized([ui.available_width(), 20.0], egui::Button::new(&m.name))
+                    if theme::run_row(ui, RichText::new(&m.name), true)
                         .on_hover_text(&m.description)
                         .clicked()
                     {
@@ -3847,6 +4008,8 @@ impl eframe::App for App {
             .show(ctx, |ui| self.side_ui(ui));
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.horizontal(|ui| {
+                ui.spacing_mut().button_padding = vec2(8.0, 3.0);
+                ui.spacing_mut().item_spacing.x = 5.0;
                 ui.selectable_value(&mut self.central, CentralTab::Graph, "Graph");
                 ui.selectable_value(&mut self.central, CentralTab::List, "Entity list");
                 ui.separator();
@@ -3875,11 +4038,11 @@ impl eframe::App for App {
                 ui.separator();
                 egui::ComboBox::from_id_salt("size")
                     .selected_text(match self.size_mode {
-                        SizeMode::Normal => "View: normal",
-                        SizeMode::Links => "View: by links",
-                        SizeMode::Incoming => "View: by incoming",
-                        SizeMode::Outgoing => "View: by outgoing",
-                        SizeMode::Weight => "View: by weight",
+                        SizeMode::Normal => "Size: normal",
+                        SizeMode::Links => "Size: links",
+                        SizeMode::Incoming => "Size: in",
+                        SizeMode::Outgoing => "Size: out",
+                        SizeMode::Weight => "Size: weight",
                     })
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut self.size_mode, SizeMode::Normal, "Normal");

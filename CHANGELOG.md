@@ -4,6 +4,12 @@ All notable changes to mThreads are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+
+- New look: a custom dark/light theme with an accent colour, rounded widgets, and refined spacing and type sizes.
+- Graph canvas: nodes with depth and a selection glow; hovering or selecting an entity highlights its neighbours and fades the rest; labels drawn on readable pills; link labels shown where they help instead of everywhere; a new empty state.
+- Panels: compact entity palette, list-style transform and machine rows, underlined side tabs, and a brand mark in the menu bar.
+
 ## [0.1.0] - 2026-12-23
 
 First public release.
