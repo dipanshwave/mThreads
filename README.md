@@ -1,16 +1,46 @@
-# mThreads
+<p align="center">
+  <img src="docs/logo.svg" alt="mThreads logo" width="112">
+</p>
 
-[![CI](https://github.com/dipanshwave/mThreads/actions/workflows/ci.yml/badge.svg)](https://github.com/dipanshwave/mThreads/actions/workflows/ci.yml)
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
-[![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen.svg)](CONTRIBUTING.md)
+<h1 align="center">mThreads</h1>
 
-mThreads is a free, open-source OSINT link-analysis tool written in Rust. You put entities on a graph (domains, IPs, people, emails, phone numbers, social profiles…), run **transforms** that find related entities from public sources, and chain transforms into **machines** to automate recon. It runs on **Windows and Linux** and can open and save Maltego graph files.
+<p align="center">
+  <b>Free, open-source OSINT link analysis: pull on one thread, see the whole web.</b><br>
+  Drop a domain, email, username or IP on a graph, run transforms against public sources, and watch the connections appear.
+</p>
+
+<p align="center">
+  <a href="https://github.com/dipanshwave/mThreads/actions/workflows/ci.yml"><img src="https://github.com/dipanshwave/mThreads/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/dipanshwave/mThreads/releases/latest"><img src="https://img.shields.io/github/v/release/dipanshwave/mThreads?include_prereleases&label=release" alt="Latest release"></a>
+  <a href="https://github.com/dipanshwave/mThreads/releases"><img src="https://img.shields.io/github/downloads/dipanshwave/mThreads/total?label=downloads" alt="Downloads"></a>
+  <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg" alt="License: MIT OR Apache-2.0"></a>
+  <a href="https://github.com/dipanshwave/mThreads/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22"><img src="https://img.shields.io/github/issues/dipanshwave/mThreads/good%20first%20issue?color=7057ff&label=good%20first%20issues" alt="Good first issues"></a>
+  <a href="https://github.com/dipanshwave/mThreads/stargazers"><img src="https://img.shields.io/github/stars/dipanshwave/mThreads?style=social" alt="GitHub stars"></a>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#file-formats">File formats</a> ·
+  <a href="ROADMAP.md">Roadmap</a> ·
+  <a href="#contributing">Contributing</a>
+</p>
 
 <p align="center">
   <img src="docs/demo.gif" alt="mThreads running the Footprint L1 machine on python.org: one domain grows into a graph of 53 entities" width="900">
 </p>
 
-- [Install](#install) · [Features](#features) · [File formats](#file-formats) · [Command line](#command-line) · [Contributing](#contributing)
+## Why mThreads?
+
+- **Free and open source.** No account, no licence key, no transform credits. Fork it and make it yours.
+- **Local-first.** Your graphs stay on your machine. The only network traffic is the lookups *you* run, and there is no telemetry.
+- **Works out of the box.** 70 transforms and 9 machines, most needing **no API key**: DNS, certificate transparency, WHOIS/RDAP, BGP, geolocation, website scraping, usernames, GitHub, CVEs and more.
+- **Plays well with others.** Opens Maltego `.mtgx`/`.mtgl`/`.mtz` files, imports and exports GraphML (Gephi, yEd, Cytoscape), CSV and Excel, and writes PDF/HTML reports.
+- **Fast and small.** A single native binary written in Rust, with no Java and no Electron. It runs on **Windows and Linux** (X11 and Wayland).
+- **Scriptable.** Add your own transforms in any language, or run machines headlessly from the command line.
+
+> ⭐ **If mThreads is useful to you, a star helps other investigators find it.**
 
 ## Install
 
@@ -46,6 +76,20 @@ cargo build --release      # -> target/release/mthreads (mthreads.exe on Windows
 ```
 
 On Windows, either the MSVC toolchain (Visual Studio Build Tools) or `x86_64-pc-windows-gnu` with [WinLibs MinGW-w64](https://winlibs.com/) on PATH works.
+
+## Quick start
+
+1. Download and start mThreads (see [Install](#install)).
+2. Drag a **Domain** from the palette on the left onto the graph. Double-click it and type a value, e.g. `example.com`, in the Details panel.
+3. Right-click it → **Run machine → Footprint L1 (fast)**, or pick single transforms from the **Run** tab.
+4. Click any entity to see its properties, links and notes. Save your investigation as `.mthx`.
+
+Prefer the terminal?
+
+```sh
+mthreads --run dns.to_mx Domain github.com
+mthreads --machine "Footprint L1 (fast)" Domain example.com recon.mthx
+```
 
 ## Features
 
@@ -106,9 +150,13 @@ See [docs/ADDING_A_TRANSFORM.md](docs/ADDING_A_TRANSFORM.md#no-rust-local-transf
 
 Settings and API keys are stored in `%APPDATA%\MThreads\settings.json` (Windows) or `~/.config/mthreads/settings.json` (Linux). They are never written into graph files or exports.
 
+## Roadmap
+
+Highlights from [ROADMAP.md](ROADMAP.md): pictures, videos and documents on entities, more transforms (urlscan, URLhaus, GreyNoise, OTX…), a timeline view, STIX/GEXF import/export, macOS builds, and packages for Flatpak, AUR, Scoop and winget. **Want one of these? Grab the issue and say hi.**
+
 ## Contributing
 
-Contributions are very welcome: new transforms, file-format fixes, UI work, docs and bug reports.
+Contributions are very welcome: new transforms, file-format fixes, UI work, docs and bug reports. **You don't need to be a Rust expert.** Many transforms are 30–60 lines of straightforward code, and [docs/ADDING_A_TRANSFORM.md](docs/ADDING_A_TRANSFORM.md) walks you through one. You can also write a transform in Python, or any other language, without touching Rust at all.
 
 - Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the code is organised.
@@ -118,6 +166,18 @@ Contributions are very welcome: new transforms, file-format fixes, UI work, docs
 ```sh
 cargo fmt --all && cargo clippy --all-targets -- -D warnings && cargo test
 ```
+
+### Contributors
+
+<a href="https://github.com/dipanshwave/mThreads/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=dipanshwave/mThreads" alt="Contributors">
+</a>
+
+### Star history
+
+<a href="https://star-history.com/#dipanshwave/mThreads&Date">
+  <img src="https://api.star-history.com/svg?repos=dipanshwave/mThreads&type=Date" alt="Star history chart" width="600">
+</a>
 
 ## Responsible use
 

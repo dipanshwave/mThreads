@@ -6,7 +6,7 @@ Thanks for helping. mThreads is a community project. New transforms, file-format
 
 - **Report a bug**: open an issue with the *Bug report* template. A small `.mthx` file that shows the problem helps a lot.
 - **Propose a transform**: use the *New transform* template. Say which data source it uses, whether that source needs an API key, and what its terms of use allow.
-- **Fix a "good first issue"**: these are small and self-contained, and a maintainer can help you along.
+- **Fix a ["good first issue"](https://github.com/dipanshwave/mThreads/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)**: these are small and self-contained, and a maintainer can help you along. The [roadmap](ROADMAP.md) lists bigger items marked "help wanted".
 - **Improve Maltego-format import**: Maltego formats are undocumented, so real-world files that don't import correctly are very useful. Remove any sensitive data first.
 
 ## Getting set up

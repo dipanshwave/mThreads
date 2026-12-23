@@ -273,6 +273,18 @@ fn attach_console() {
 #[cfg(not(windows))]
 fn attach_console() {}
 
+/// Window/taskbar icon, embedded from assets/icon.png.
+fn app_icon() -> egui::IconData {
+    let img = image::load_from_memory(include_bytes!("../assets/icon.png"))
+        .map(|i| i.to_rgba8())
+        .unwrap_or_else(|_| image::RgbaImage::new(1, 1));
+    egui::IconData {
+        width: img.width(),
+        height: img.height(),
+        rgba: img.into_raw(),
+    }
+}
+
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(|a| a.starts_with("--")).unwrap_or(false) {
@@ -302,7 +314,8 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(size)
             .with_min_inner_size([900.0, 600.0])
-            .with_title("mThreads - OSINT Link Analysis"),
+            .with_title("mThreads - OSINT Link Analysis")
+            .with_icon(app_icon()),
         ..Default::default()
     };
     eframe::run_native(

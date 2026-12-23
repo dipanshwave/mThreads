@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>mThreads</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b2230"/>
+      <stop offset="1" stop-color="#0d1117"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
+  <!-- threads -->
+  <g fill="none" stroke="#8b98ad" stroke-width="7" stroke-linecap="round" opacity="0.9">
+    <path d="M70 182 C 70 120, 128 120, 128 82"/>
+    <path d="M128 82 C 128 120, 186 120, 186 182"/>
+    <path d="M70 182 C 100 200, 156 200, 186 182"/>
+    <path d="M128 82 L 128 150"/>
+  </g>
+  <!-- entities -->
+  <circle cx="128" cy="82" r="26" fill="#3b82f6" stroke="#e6edf3" stroke-width="6"/>
+  <circle cx="70" cy="182" r="22" fill="#f08c2e"/>
+  <circle cx="186" cy="182" r="22" fill="#2aa3b8"/>
+  <circle cx="128" cy="154" r="15" fill="#a855f7"/>
+</svg>
