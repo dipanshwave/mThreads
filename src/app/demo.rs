@@ -1,9 +1,12 @@
 //! Scripted demo used to record the README animation.
 //!
 //! `mthreads --record-demo <dir>` opens the normal GUI, plays a short
-//! investigation (drop a domain, run a machine, inspect the result) and saves
-//! a PNG of the window every 100 ms. `tools/make_gif.py` turns them into a GIF.
-//! The demo uses default settings, so your API keys and theme are not used.
+//! investigation (drop a domain, run a machine, inspect the result, add a
+//! fictional person with a photo, a document and social profiles, then show
+//! the themes) and saves a PNG of the window every 100 ms.
+//! `tools/make_gif.py` turns them into a GIF. The demo uses default settings
+//! (Light theme), so your API keys and theme are not used. The person is made
+//! up and their photo is a generated cartoon avatar.
 
 use super::*;
 use std::time::Instant;
@@ -11,6 +14,36 @@ use std::time::Instant;
 const FRAME_EVERY: Duration = Duration::from_millis(100);
 const SEED: (&str, &str) = ("Domain", "python.org");
 const MACHINE: &str = "Footprint L1 (fast)";
+const PERSON: &str = "Jane Doe";
+/// Profiles typed into the Social media picker: (platform, what is typed).
+const PROFILES: [(&str, &str); 3] = [
+    ("LinkedIn", "jane-doe"),
+    ("GitHub", "janedoe-dev"),
+    ("X / Twitter", "@janedoe"),
+];
+
+/// A simple cartoon avatar (not a real person), saved as a PNG for the demo.
+fn write_avatar(path: &std::path::Path) {
+    let n = 256u32;
+    let img = image::RgbImage::from_fn(n, n, |x, y| {
+        let (fx, fy) = (x as f32, y as f32);
+        let inside = |cx: f32, cy: f32, rx: f32, ry: f32| {
+            ((fx - cx) / rx).powi(2) + ((fy - cy) / ry).powi(2) <= 1.0
+        };
+        if inside(128.0, 104.0, 50.0, 56.0) && fy < 84.0 {
+            image::Rgb([74, 48, 36]) // hair
+        } else if inside(128.0, 108.0, 46.0, 52.0) {
+            image::Rgb([246, 205, 170]) // face
+        } else if inside(128.0, 262.0, 100.0, 92.0) {
+            image::Rgb([59, 130, 246]) // shirt
+        } else {
+            let t = fy / n as f32;
+            image::Rgb([(198.0 - 40.0 * t) as u8, (226.0 - 30.0 * t) as u8, 255])
+            // sky
+        }
+    });
+    let _ = img.save(path);
+}
 
 pub struct Demo {
     dir: PathBuf,
@@ -95,12 +128,84 @@ impl App {
                 }
                 true
             }
-            // 5: overview of the investigation
-            5 if t > 3.0 => {
-                self.right = RightTab::Overview;
+            // 5: add a person beside the graph, with a photo and a CV attached
+            5 if t > 2.2 => {
+                let dir = self
+                    .demo
+                    .as_ref()
+                    .map(|d| d.dir.join("assets"))
+                    .unwrap_or_default();
+                let _ = std::fs::create_dir_all(&dir);
+                let photo = dir.join("jane-doe.png");
+                let cv = dir.join("jane-doe-cv.pdf");
+                write_avatar(&photo);
+                let _ = std::fs::write(&cv, b"%PDF-1.4\n% mThreads demo document\n");
+                let x0 = self
+                    .graph
+                    .entities
+                    .values()
+                    .map(|e| e.pos[0])
+                    .fold(0.0_f32, f32::min);
+                let (id, _) = self.graph.add_entity("Person", PERSON, [x0 - 420.0, 0.0]);
+                self.selected = HashSet::from([id]);
+                self.add_files(vec![photo, cv], None, vec![id]);
+                self.selected = HashSet::from([id]);
+                self.right = RightTab::Details;
+                self.ribbon_tab = RibbonTab::Investigate;
+                self.zoom = 0.85;
+                self.center_on(id);
+                self.pan.y += 12.0; // room for the profiles above and the files below
                 true
             }
-            6 if t > 2.5 => {
+            // 6: open the Social media picker
+            6 if t > 1.8 => {
+                self.open_social_picker(ctx);
+                true
+            }
+            // 7-9: type each profile into the picker and add it
+            7..=9 => {
+                let (plat, typed) = PROFILES[(step - 7) as usize];
+                if let Some(i) = social::PLATFORMS.iter().position(|p| p.name == plat) {
+                    self.social_platform = i;
+                }
+                let n = ((t - 0.4).max(0.0) * 12.0) as usize;
+                self.social_input = typed.chars().take(n).collect();
+                if n > typed.chars().count() + 6 {
+                    let p = &social::PLATFORMS[self.social_platform];
+                    if let Some(prof) = social::parse(typed, p) {
+                        self.add_social(prof);
+                    }
+                    self.social_input.clear();
+                    true
+                } else {
+                    false
+                }
+            }
+            // 10: close the picker and look at the person's details
+            10 if t > 1.0 => {
+                ctx.memory_mut(|m| m.close_popup());
+                true
+            }
+            // 11-13: the same investigation in the Hacker and Dark themes, then the whole graph
+            11 if t > 3.0 => {
+                self.settings.theme = theme::Theme::Hacker;
+                theme::apply(ctx, self.settings.theme);
+                true
+            }
+            12 if t > 2.2 => {
+                self.settings.theme = theme::Theme::Dark;
+                theme::apply(ctx, self.settings.theme);
+                true
+            }
+            13 if t > 2.2 => {
+                self.settings.theme = theme::Theme::Light;
+                theme::apply(ctx, self.settings.theme);
+                self.selected.clear();
+                self.right = RightTab::Overview;
+                self.fit_request = true;
+                true
+            }
+            14 if t > 3.0 => {
                 let frames = self.demo.as_ref().map(|d| d.frames).unwrap_or(0);
                 println!("demo: saved {frames} frames");
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);

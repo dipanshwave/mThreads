@@ -144,7 +144,7 @@ If Maltego has an equivalent type, add it to `MAP` in `src/formats/maltego.rs`, 
   - add the extension to `OPEN_EXT` in `formats/mod.rs`;
   - add an arm in `App::open_path_pw` (`app.rs`);
   - add an arm in `convert()` (`main.rs`) so `--convert` works too.
-- **Export**: write a `fn(&Path, &Graph, …) -> Result<(), String>`, then add it to the File → Export menu and the matching `match` in `app.rs`, and to `convert()` in `main.rs`.
+- **Export**: write a `fn(&Path, &Graph, …) -> Result<(), String>`, then add it to the File → Export menu and the ribbon's Import | Export tab (`ribbon_band` in `app.rs`), the matching `match` in `app.rs`, and to `convert()` in `main.rs`.
 - Add a round-trip test (write, read back, compare) like the ones in `formats/maltego.rs`.
 - Readers must tolerate malformed input. Return an error instead of panicking.
 

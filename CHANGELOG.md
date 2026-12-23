@@ -4,6 +4,23 @@ All notable changes to mThreads are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- **Ribbon toolbar** with tabs (Investigate, View, Layout, Transforms, Import | Export, Settings) and grouped icon buttons; only File stays a menu.
+- **Themes:** Dark, Light and a black-and-green **Hacker** theme (View or Settings → Appearance).
+- **Icon entities:** every entity type has its own vector icon on the graph and in the palette (switch back to circles under Appearance).
+- **New entity** button: pick a type from a list with icons and it is placed in the view.
+- **Real files on entities:** add documents, images and videos from disk (ribbon **Add files**, right-click **Attach files…**, or drag files onto an entity). Files become Image / Video / Document entities that record the path, size, date and a SHA-256 fingerprint, linked to the person or entity you chose.
+- **Photos on the graph:** a person's photo is shown in place of the icon (set automatically when you attach their first picture, or with **Choose photo…**); image entities show a thumbnail; documents and videos get a file-type badge (PDF, DOCX, MP4…); a red mark shows when a file is missing. Graphs moved to another computer find files placed next to the `.mthx`.
+- **Social media profiles:** the **Social media** button links a person to LinkedIn, Instagram, Facebook, X, TikTok, YouTube, GitHub, Reddit, Telegram, WhatsApp, Snapchat, Threads, Bluesky and more. Type a username or paste a profile link (the platform is detected). Profiles show a coloured platform badge and open in the browser from the Details panel.
+- **Video** entity type (27 built-in types).
+
+### Fixed
+
+- Mistyped or incomplete command-line options (e.g. `--convert` without files) printed nothing and opened the GUI; they now print usage.
+- Property values in the Details panel were squeezed to a few characters.
+- Types exported to Maltego files as `mthreads.<Type>` (custom types, Video) came back with the prefix when re-imported.
+
 ## [0.1.1] - 2026-12-23
 
 ### Changed

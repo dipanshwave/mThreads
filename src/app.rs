@@ -1,6 +1,10 @@
 //! The user interface.
 
 mod demo;
+mod icons;
+mod media;
+mod ribbon;
+mod social;
 mod theme;
 
 use crate::extract;
@@ -10,16 +14,38 @@ use crate::jobs::{Jobs, Msg};
 use crate::layout;
 use crate::machines::{self, Machine};
 use crate::model::{self, Entity, EntityType, Graph, Id, BOOKMARKS};
-use crate::settings::{LocalTransform, Settings};
+use crate::settings::{LocalTransform, NodeStyle, Settings};
 use crate::transforms::{self, Ctx, Snap, TransformInfo};
 use eframe::egui::{
-    self, vec2, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Shape, Stroke, Vec2,
+    self, vec2, Align2, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Sense, Shape, Stroke,
+    StrokeKind, Vec2,
 };
 use egui_extras::{Column, TableBuilder};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+
+/// An export drop-down: id, icon, label, (format key, menu label) items.
+type ExportGroup = (
+    &'static str,
+    ribbon::Ic,
+    &'static str,
+    &'static [(&'static str, &'static str)],
+);
+
+/// A transform row in a picker: id, name, description, missing API key.
+type TfRow = (String, String, String, bool);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RibbonTab {
+    Investigate,
+    View,
+    Layout,
+    Transforms,
+    ImportExport,
+    Settings,
+}
 
 #[derive(PartialEq, Clone, Copy)]
 enum CentralTab {
@@ -127,6 +153,10 @@ pub struct App {
     path: Option<PathBuf>,
     dirty: bool,
     central: CentralTab,
+    ribbon_tab: RibbonTab,
+    thumbs: media::Thumbs,
+    social_platform: usize,
+    social_input: String,
     right: RightTab,
     size_mode: SizeMode,
     show_labels: bool,
@@ -223,11 +253,19 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, demo_dir: Option<PathBuf>) -> Self {
         // the README demo always records with default settings (no personal keys or theme)
         let settings = if demo_dir.is_some() {
-            Settings::default()
+            // the demo records in the Light theme; MTHREADS_DEMO_THEME=dark|hacker picks another
+            Settings {
+                theme: match std::env::var("MTHREADS_DEMO_THEME").as_deref() {
+                    Ok("dark") => theme::Theme::Dark,
+                    Ok("hacker") => theme::Theme::Hacker,
+                    _ => theme::Theme::Light,
+                },
+                ..Settings::default()
+            }
         } else {
             Settings::load()
         };
-        theme::apply(&cc.egui_ctx, settings.dark_mode);
+        theme::apply(&cc.egui_ctx, settings.theme);
         let mut app = App {
             egui_ctx: cc.egui_ctx.clone(),
             graph: Graph::default(),
@@ -252,6 +290,10 @@ impl App {
             path: None,
             dirty: false,
             central: CentralTab::Graph,
+            ribbon_tab: RibbonTab::Investigate,
+            thumbs: media::Thumbs::default(),
+            social_platform: 0,
+            social_input: String::new(),
             right: RightTab::Details,
             size_mode: SizeMode::Normal,
             show_labels: true,
@@ -536,6 +578,307 @@ impl App {
         self.sel_link = None;
         self.right = RightTab::Details;
         self.focus_value = true;
+    }
+
+    /// Screen position on the canvas -> graph (world) position.
+    fn screen_to_world(&self, p: Pos2) -> Pos2 {
+        ((p - self.canvas_rect.center() - self.pan) / self.zoom).to_pos2()
+    }
+
+    /// The entity drawn at a world position, if any.
+    fn entity_at_world(&self, w: Pos2) -> Option<Id> {
+        let reach = 34.0_f32;
+        self.graph
+            .entities
+            .values()
+            .map(|e| (e.id, (Pos2::new(e.pos[0], e.pos[1]) - w).length()))
+            .filter(|(_, d)| *d <= reach)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(id, _)| id)
+    }
+
+    /// Files dropped on the window: dropped on an entity, they are linked to it; dropped on
+    /// empty canvas, they are placed there; dropped elsewhere, they link to the selection.
+    fn drop_files(&mut self, files: Vec<PathBuf>, pos: Option<Pos2>) {
+        let on_canvas =
+            pos.filter(|p| self.central == CentralTab::Graph && self.canvas_rect.contains(*p));
+        match on_canvas {
+            Some(p) => {
+                let w = self.screen_to_world(p);
+                match self.entity_at_world(w) {
+                    Some(id) => self.add_files(files, None, vec![id]),
+                    None => self.add_files(files, Some(w), vec![]),
+                }
+            }
+            None => {
+                let sel = self.sorted_selection();
+                self.add_files(files, None, sel);
+            }
+        }
+    }
+
+    /// Show the ribbon's "Social media" drop-down.
+    fn open_social_picker(&mut self, ctx: &egui::Context) {
+        self.ribbon_tab = RibbonTab::Investigate;
+        ctx.memory_mut(|m| m.open_popup(ribbon::dropdown_id("social")));
+    }
+
+    /// Add a social media profile entity, linked from the selected entities.
+    fn add_social(&mut self, prof: social::Profile) {
+        let link_to = self.sorted_selection();
+        self.snapshot();
+        let anchor = link_to
+            .first()
+            .and_then(|i| self.graph.entities.get(i))
+            .map(|e| Pos2::new(e.pos[0], e.pos[1]))
+            .unwrap_or_else(|| self.view_center_world());
+        // fan profiles out above the person: straight up, then right, left, further right…
+        let k = self
+            .graph
+            .links
+            .values()
+            .filter(|l| link_to.first() == Some(&l.from))
+            .filter(|l| {
+                self.graph
+                    .entities
+                    .get(&l.to)
+                    .is_some_and(|e| e.etype == "SocialProfile")
+            })
+            .count();
+        let side = if k % 2 == 1 { 1.0 } else { -1.0 };
+        let a = -std::f32::consts::FRAC_PI_2 + side * k.div_ceil(2) as f32 * 0.55;
+        let pos = if link_to.is_empty() {
+            anchor
+        } else {
+            anchor + vec2(a.cos(), a.sin()) * 190.0
+        };
+        let (id, _) = self
+            .graph
+            .add_entity("SocialProfile", &prof.value(), [pos.x, pos.y]);
+        if let Some(e) = self.graph.entities.get_mut(&id) {
+            e.props.insert("platform".into(), prof.platform.into());
+            if !prof.username.is_empty() {
+                e.props.insert("username".into(), prof.username.clone());
+            }
+            if !prof.url.is_empty() {
+                e.props.insert("url".into(), prof.url.clone());
+            }
+        }
+        for &from in &link_to {
+            if from != id {
+                self.graph.add_link(from, id, prof.platform, false);
+            }
+        }
+        if link_to.is_empty() {
+            self.selected = HashSet::from([id]);
+        }
+        let to = if link_to.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " to {} entit{}",
+                link_to.len(),
+                if link_to.len() == 1 { "y" } else { "ies" }
+            )
+        };
+        self.push_log(format!(
+            "Added {} profile {}{to}",
+            prof.platform,
+            prof.value()
+        ));
+    }
+
+    /// Drop-down panel: pick a platform, type a username or paste a link, add.
+    fn social_panel(&mut self, ui: &mut egui::Ui) -> bool {
+        ui.label(RichText::new("Add a social media profile").strong());
+        let names: Vec<String> = self
+            .sorted_selection()
+            .iter()
+            .filter_map(|i| self.graph.entities.get(i))
+            .map(|e| e.value.clone())
+            .collect();
+        if names.is_empty() {
+            ui.label(
+                RichText::new("Tip: select a person first to link the profile to them.")
+                    .small()
+                    .weak(),
+            );
+        } else {
+            ui.label(
+                RichText::new(format!("Linked to: {}", truncate(&names.join(", "), 60))).small(),
+            );
+        }
+        ui.add_space(4.0);
+        egui::Grid::new("social_platforms")
+            .spacing([4.0, 4.0])
+            .show(ui, |ui| {
+                for (i, p) in social::PLATFORMS.iter().enumerate() {
+                    let selected = self.social_platform == i;
+                    let r = ui.horizontal(|ui| {
+                        let (rect, _) = ui.allocate_exact_size(vec2(22.0, 18.0), Sense::hover());
+                        ui.painter()
+                            .rect_filled(rect, CornerRadius::same(4), social::color(p));
+                        ui.painter().text(
+                            rect.center(),
+                            Align2::CENTER_CENTER,
+                            p.short,
+                            FontId::proportional(10.5),
+                            Color32::WHITE,
+                        );
+                        ui.selectable_label(selected, p.name)
+                    });
+                    if r.inner.clicked() {
+                        self.social_platform = i;
+                    }
+                    if i % 3 == 2 {
+                        ui.end_row();
+                    }
+                }
+            });
+        ui.add_space(6.0);
+        let plat = &social::PLATFORMS[self.social_platform.min(social::PLATFORMS.len() - 1)];
+        let resp = ui.add(
+            egui::TextEdit::singleline(&mut self.social_input)
+                .hint_text(format!(
+                    "{}: {} — or paste a profile link",
+                    plat.name, plat.hint
+                ))
+                .desired_width(380.0),
+        );
+        let preview = social::parse(&self.social_input, plat);
+        if let Some(p) = &preview {
+            let note = if p.url.is_empty() {
+                format!("{}: {}", p.platform, p.username)
+            } else {
+                format!("{} → {}", p.platform, p.url)
+            };
+            ui.label(RichText::new(note).small().weak());
+        }
+        let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        ui.horizontal(|ui| {
+            let go = ui
+                .add_enabled(preview.is_some(), egui::Button::new("Add profile"))
+                .clicked();
+            if (go || enter) && preview.is_some() {
+                if let Some(p) = social::parse(&self.social_input, plat) {
+                    self.add_social(p);
+                    self.social_input.clear();
+                }
+            }
+            if let Some(p) = preview.as_ref().filter(|p| !p.url.is_empty()) {
+                if ui
+                    .button("Open link")
+                    .on_hover_text("Check the profile in your browser")
+                    .clicked()
+                {
+                    let _ = open::that(&p.url);
+                }
+            }
+        });
+        // stay open so several profiles can be added in a row
+        false
+    }
+
+    /// Ask for files and add them, linked to the current selection.
+    fn pick_and_attach(&mut self) {
+        if let Some(files) = rfd::FileDialog::new()
+            .set_title("Add documents, images or videos")
+            .pick_files()
+        {
+            let sel = self.sorted_selection();
+            self.add_files(files, None, sel);
+        }
+    }
+
+    /// Add files from disk as Image / Video / Document entities (path, size, date and
+    /// SHA-256 stored as properties) and link each one from every entity in `link_to`.
+    /// An image linked to a person without a photo becomes that person's photo.
+    fn add_files(&mut self, files: Vec<PathBuf>, at: Option<Pos2>, link_to: Vec<Id>) {
+        if files.is_empty() {
+            return;
+        }
+        self.snapshot();
+        let anchor = at
+            .or_else(|| {
+                link_to
+                    .first()
+                    .and_then(|i| self.graph.entities.get(i))
+                    .map(|e| Pos2::new(e.pos[0], e.pos[1]))
+            })
+            .unwrap_or_else(|| self.view_center_world());
+        let n = files.len();
+        let spread = !(link_to.is_empty() && n == 1);
+        let mut new_sel = HashSet::new();
+        let mut photos = 0;
+        for (k, path) in files.iter().enumerate() {
+            let kind = media::kind_of(path);
+            let props = media::file_props(path);
+            let stored = props[media::FILE].clone();
+            let name = path
+                .file_name()
+                .map(|f| f.to_string_lossy().to_string())
+                .unwrap_or_else(|| stored.clone());
+            // the same file again reuses its entity; a different file with the same name gets a number
+            let mut value = name.clone();
+            let mut i = 2;
+            while let Some(eid) = self.graph.find(kind.etype(), &value) {
+                if self.graph.entities[&eid].props.get(media::FILE) == Some(&stored) {
+                    break;
+                }
+                value = format!("{name} ({i})");
+                i += 1;
+            }
+            let pos = if spread {
+                let a = std::f32::consts::FRAC_PI_2 + (k as f32 - (n as f32 - 1.0) / 2.0) * 0.55;
+                anchor + vec2(a.cos(), a.sin()) * 170.0
+            } else {
+                anchor
+            };
+            let (id, _) = self.graph.add_entity(kind.etype(), &value, [pos.x, pos.y]);
+            if let Some(e) = self.graph.entities.get_mut(&id) {
+                e.props.extend(props);
+            }
+            for &from in &link_to {
+                if from == id {
+                    continue;
+                }
+                let person = self
+                    .graph
+                    .entities
+                    .get(&from)
+                    .map(|e| e.etype == "Person")
+                    .unwrap_or(false);
+                self.graph
+                    .add_link(from, id, kind.link_label(person), false);
+                if person && kind == media::Kind::Image && media::can_preview(path) {
+                    if let Some(pe) = self.graph.entities.get_mut(&from) {
+                        if !pe.props.contains_key(media::PHOTO) {
+                            pe.props.insert(media::PHOTO.into(), stored.clone());
+                            photos += 1;
+                        }
+                    }
+                }
+            }
+            new_sel.insert(id);
+        }
+        self.selected = new_sel;
+        self.sel_link = None;
+        self.right = RightTab::Details;
+        let linked = if link_to.is_empty() {
+            String::new()
+        } else {
+            format!(
+                ", linked to {} entit{}",
+                link_to.len(),
+                if link_to.len() == 1 { "y" } else { "ies" }
+            )
+        };
+        let photo = if photos > 0 {
+            format!("; set {photos} profile photo(s)")
+        } else {
+            String::new()
+        };
+        self.push_log(format!("Added {n} file(s){linked}{photo}"));
     }
 
     fn delete_selected(&mut self) {
@@ -1001,6 +1344,7 @@ impl App {
     }
 
     fn reset_view_state(&mut self) {
+        self.thumbs.clear_paths();
         self.selected.clear();
         self.highlight.clear();
         self.expanded.clear();
@@ -1050,7 +1394,12 @@ impl App {
             "entities" => io::export_entities_csv(&p, &self.graph),
             "links" => io::export_links_csv(&p, &self.graph),
             "graphml" => io::export_graphml(&p, &self.graph),
-            "svg" => io::export_svg(&p, &self.graph, &self.type_map, self.settings.dark_mode),
+            "svg" => io::export_svg(
+                &p,
+                &self.graph,
+                &self.type_map,
+                self.settings.theme.is_dark(),
+            ),
             "mtgx" | "mtgl" => formats::maltego::write_mtgx(&p, &self.graph, &self.type_map),
             "xlsx" => formats::xlsx::write(&p, &self.graph, &self.type_map),
             _ => io::export_html(&p, &self.graph, &self.type_map, &self.title()),
@@ -1285,7 +1634,7 @@ impl App {
         if let Err(e) = self.settings.save() {
             self.push_log(format!("Could not save settings: {}", e));
         }
-        theme::apply(&self.egui_ctx, self.settings.dark_mode);
+        theme::apply(&self.egui_ctx, self.settings.theme);
         self.rebuild();
         self.push_log("Settings saved.".into());
     }
@@ -1422,8 +1771,19 @@ impl App {
             self.fit();
             self.fit_request = false;
         }
-        let dark = ui.visuals().dark_mode;
-        let cc = theme::canvas(dark);
+        let ui_theme = self.settings.theme;
+        let hacker = ui_theme == theme::Theme::Hacker;
+        let cc = theme::canvas(ui_theme);
+        let icon_style = self.settings.node_style == NodeStyle::Icons;
+        let graph_path = self.path.clone();
+        let ui_ctx = ui.ctx().clone();
+        let label_font = |size: f32| {
+            if hacker {
+                FontId::monospace(size)
+            } else {
+                FontId::proportional(size)
+            }
+        };
         let fg = ui.visuals().text_color();
         painter.rect_filled(rect, 0.0, cc.bg);
         let center = rect.center();
@@ -1633,12 +1993,12 @@ impl App {
             }
         }
         let dim_others = !focus.is_empty() && nodes.len() > 2 && near.len() < nodes.len();
-        let all_link_labels = self.show_link_labels && zoom > 0.8 && edges.len() <= 80;
+        let all_link_labels = self.show_link_labels && zoom > 0.5 && edges.len() <= 250;
 
         // a text label on a rounded, semi-transparent pill so it stays readable over links
         let pill =
             |pos: Pos2, align: Align2, text: String, size: f32, color: Color32, bg: Color32| {
-                let galley = painter.layout_no_wrap(text, FontId::proportional(size), color);
+                let galley = painter.layout_no_wrap(text, label_font(size), color);
                 let sz = galley.size();
                 let r = align.anchor_size(pos, sz + vec2(10.0, 4.0));
                 painter.rect_filled(r, 5.0, bg);
@@ -1668,9 +2028,9 @@ impl App {
             let col = if in_path {
                 hl_col
             } else if selected_link {
-                theme::ACCENT_SOFT
+                theme::accent_soft()
             } else if dim_others && touches {
-                theme::ACCENT_SOFT.gamma_multiply(0.85)
+                theme::accent_soft().gamma_multiply(0.85)
             } else if dim_others {
                 cc.edge_dim
             } else {
@@ -1722,77 +2082,261 @@ impl App {
                 continue;
             }
             let (col, glyph, _) = self.type_info(&n.etype);
+            // social profiles show their platform as a coloured badge (e.g. "in", "IG")
+            let brand = if n.etype == "SocialProfile" && n.group.is_none() {
+                n.members
+                    .first()
+                    .and_then(|m| self.graph.entities.get(m))
+                    .and_then(|e| {
+                        e.props
+                            .get("platform")
+                            .and_then(|p| social::by_name(p))
+                            .or_else(|| social::by_url(&e.value))
+                    })
+            } else {
+                None
+            };
+            // social profiles are labelled "@username" instead of the full link
+            let short_label = brand.and_then(|_| {
+                n.members
+                    .first()
+                    .and_then(|m| self.graph.entities.get(m))
+                    .and_then(|e| e.props.get("username"))
+                    .filter(|u| !u.is_empty())
+                    .map(|u| format!("@{u}"))
+            });
+            let (col, glyph, icon_type) = match brand {
+                Some(b) => {
+                    // near-black platform colours (X, Threads, Medium) would vanish on dark themes
+                    let c = social::color(b);
+                    let dark_brand = (c.r() as u16 + c.g() as u16 + c.b() as u16) < 150;
+                    let c = if dark_brand && ui_theme.is_dark() {
+                        Color32::from_gray(85)
+                    } else {
+                        c
+                    };
+                    (c, b.short.to_string(), "social-badge")
+                }
+                None => (col, glyph, n.etype.as_str()),
+            };
             let sel = n.members.iter().any(|m| self.selected.contains(m));
             let hl = n.members.iter().any(|m| self.highlight.contains(m));
             let is_hover = hovered == Some(idx);
             let faded = dim_others && !near.contains(&idx);
-            let a = if faded { 0.22 } else { 1.0 };
-            let col = col.gamma_multiply(a);
-            if !faded && r > 4.0 {
-                painter.circle_filled(p + vec2(0.0, 1.0 + r * 0.1), r * 1.05, cc.shadow);
-            }
-            if sel {
-                painter.circle_filled(
-                    p,
-                    r + 6.0 * zoom.sqrt().clamp(0.7, 1.4),
-                    theme::ACCENT.gamma_multiply(0.28),
-                );
-            }
-            if let Some(b) = n.bookmark {
-                painter.circle_stroke(
-                    p,
-                    r + 4.0 * zoom.max(0.6),
-                    Stroke::new(3.0_f32, c32(BOOKMARKS[b % 5].1).gamma_multiply(a)),
-                );
-            }
-            if n.group.is_some() {
-                painter.circle_filled(p + vec2(5.0, -5.0) * zoom, r, col.gamma_multiply(0.45));
-                painter.circle_filled(p + vec2(2.5, -2.5) * zoom, r, col.gamma_multiply(0.7));
-            }
-            painter.circle_filled(p, r, col);
-            if r > 6.0 && !faded {
-                // soft highlight for a bit of depth
-                painter.circle_filled(
-                    p - vec2(r * 0.28, r * 0.32),
-                    r * 0.55,
-                    Color32::from_white_alpha(26),
-                );
-            }
-            let ring = if sel {
-                Stroke::new(2.5_f32, cc.select)
-            } else if hl {
-                Stroke::new(3.0_f32, hl_col)
-            } else if is_hover {
-                Stroke::new(
-                    2.0_f32,
-                    if dark {
-                        Color32::from_white_alpha(210)
-                    } else {
-                        Color32::from_black_alpha(160)
-                    },
-                )
+            let a = if !faded {
+                1.0
+            } else if ui_theme == theme::Theme::Light {
+                0.4
             } else {
-                Stroke::new(1.0_f32, Color32::from_black_alpha((70.0 * a) as u8))
+                0.22
             };
-            painter.circle_stroke(p, r, ring);
-            if r > 7.0 {
-                let gs = if n.group.is_some() {
-                    (r * 0.4).clamp(6.0, 30.0)
-                } else {
-                    (r * 0.6).clamp(6.0, 32.0) / (glyph.chars().count().max(2) as f32 / 2.0).sqrt()
+            let col = col.gamma_multiply(a);
+            // real files: a person's photo or an image's thumbnail replaces the icon
+            let (file_stored, pic_stored) =
+                match n.members.first().and_then(|m| self.graph.entities.get(m)) {
+                    Some(e) if n.group.is_none() => {
+                        let file = e.props.get(media::FILE).cloned();
+                        let pic = match e.etype.as_str() {
+                            "Person" => e.props.get(media::PHOTO).cloned().map(|s| (s, true)),
+                            "Image" => file.clone().map(|s| (s, false)),
+                            _ => None,
+                        };
+                        (file, pic)
+                    }
+                    _ => (None, None),
                 };
-                let text = if n.group.is_some() {
-                    n.members.len().to_string()
+            let file_missing = file_stored
+                .as_ref()
+                .map(|s| self.thumbs.resolve(s, graph_path.as_deref()).is_none())
+                .unwrap_or(false);
+            let pic = if r >= 6.0 {
+                pic_stored.and_then(|(s, round)| {
+                    self.thumbs
+                        .resolve(&s, graph_path.as_deref())
+                        .and_then(|fp| self.thumbs.get(&ui_ctx, &fp))
+                        .map(|t| (t, round))
+                })
+            } else {
+                None
+            };
+            let paint_pic = |tex: &egui::TextureHandle, round: bool, ring: Stroke| {
+                let [w, h] = tex.size();
+                let (w, h) = (w.max(1) as f32, h.max(1) as f32);
+                let tint = Color32::WHITE.gamma_multiply(a);
+                if round {
+                    // centre-crop to a square, drawn as a circle
+                    let rect = Rect::from_center_size(p, vec2(2.0 * r, 2.0 * r));
+                    let uv = if w > h {
+                        let d = (1.0 - h / w) / 2.0;
+                        Rect::from_min_max(Pos2::new(d, 0.0), Pos2::new(1.0 - d, 1.0))
+                    } else {
+                        let d = (1.0 - w / h) / 2.0;
+                        Rect::from_min_max(Pos2::new(0.0, d), Pos2::new(1.0, 1.0 - d))
+                    };
+                    painter.add(
+                        egui::epaint::RectShape::filled(
+                            rect,
+                            CornerRadius::same(r.min(255.0) as u8),
+                            tint,
+                        )
+                        .with_texture(tex.id(), uv),
+                    );
+                    painter.circle_stroke(p, r, ring);
                 } else {
-                    glyph
+                    let k = 1.9 * r / w.max(h);
+                    let rect = Rect::from_center_size(p, vec2(w * k, h * k));
+                    painter.add(
+                        egui::epaint::RectShape::filled(rect, CornerRadius::same(3), tint)
+                            .with_texture(
+                                tex.id(),
+                                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                            ),
+                    );
+                    painter.rect_stroke(rect, CornerRadius::same(3), ring, StrokeKind::Outside);
+                }
+            };
+            if icon_style {
+                // pictogram nodes: the icon itself, with a soft box behind it when selected
+                let half = r + 3.0;
+                let bx = Rect::from_center_size(p, vec2(half * 2.0, half * 2.0));
+                let frame = if sel {
+                    Some((
+                        theme::accent().gamma_multiply(0.16),
+                        Stroke::new(1.5_f32, theme::accent()),
+                    ))
+                } else if hl {
+                    Some((hl_col.gamma_multiply(0.14), Stroke::new(2.0_f32, hl_col)))
+                } else if is_hover {
+                    Some((
+                        cc.hover.gamma_multiply(0.08),
+                        Stroke::new(1.0_f32, cc.hover.gamma_multiply(0.6)),
+                    ))
+                } else {
+                    None
                 };
-                painter.text(
-                    p,
-                    Align2::CENTER_CENTER,
-                    text,
-                    FontId::proportional(gs),
-                    Color32::WHITE.gamma_multiply(if faded { 0.35 } else { 0.95 }),
-                );
+                if let Some((fill, stroke)) = frame {
+                    painter.rect(bx, CornerRadius::same(4), fill, stroke, StrokeKind::Middle);
+                }
+                let detail = if hacker {
+                    cc.bg
+                } else {
+                    Color32::WHITE.gamma_multiply(a)
+                };
+                if n.group.is_some() {
+                    for (k, f) in [(2.0, 0.35), (1.0, 0.6)] {
+                        let o = vec2(4.0, -4.0) * k * zoom.sqrt();
+                        painter.rect_filled(
+                            Rect::from_center_size(p + o, vec2(r * 1.7, r * 1.7)),
+                            CornerRadius::same(4),
+                            col.gamma_multiply(f),
+                        );
+                    }
+                }
+                if let Some((tex, round)) = &pic {
+                    paint_pic(
+                        tex,
+                        *round,
+                        Stroke::new(if *round { 2.0_f32 } else { 1.0_f32 }, col),
+                    );
+                } else if r < 4.0 {
+                    painter.circle_filled(p, r.max(1.5), col);
+                } else {
+                    icons::draw(&painter, icon_type, &glyph, p, r * 1.9, col, detail, hacker);
+                }
+                // file type badge (PDF, DOCX, MP4…) on document and video files
+                if let Some(fs_path) = file_stored
+                    .as_ref()
+                    .filter(|_| r > 9.0 && n.etype != "Image")
+                {
+                    let b = media::badge(fs_path);
+                    if !b.is_empty() {
+                        let fs = (r * 0.32).clamp(7.0, 11.0);
+                        let g = painter.layout_no_wrap(b, label_font(fs), Color32::WHITE);
+                        let br = Align2::RIGHT_BOTTOM
+                            .anchor_size(p + vec2(r * 1.1, r * 1.0), g.size() + vec2(6.0, 2.0));
+                        painter.rect_filled(br, CornerRadius::same(3), col);
+                        painter.galley(br.min + vec2(3.0, 1.0), g, Color32::WHITE);
+                    }
+                }
+                if n.group.is_some() && r > 7.0 {
+                    let fs = (r * 0.45).clamp(8.0, 16.0);
+                    let g = painter.layout_no_wrap(
+                        n.members.len().to_string(),
+                        label_font(fs),
+                        Color32::WHITE,
+                    );
+                    let br = Align2::CENTER_CENTER
+                        .anchor_size(p + vec2(r * 0.8, r * 0.8), g.size() + vec2(8.0, 2.0));
+                    painter.rect_filled(br, CornerRadius::same(8), theme::accent());
+                    painter.galley(br.min + vec2(4.0, 1.0), g, Color32::WHITE);
+                }
+                if let Some(b) = n.bookmark {
+                    let bc = p + vec2(-r * 0.85, -r * 0.85);
+                    painter.circle(
+                        bc,
+                        (3.5 * zoom.sqrt()).max(2.5),
+                        c32(BOOKMARKS[b % 5].1).gamma_multiply(a),
+                        Stroke::new(1.0_f32, cc.bg),
+                    );
+                }
+            } else {
+                if let Some(b) = n.bookmark {
+                    painter.circle_stroke(
+                        p,
+                        r + 4.0 * zoom.max(0.6),
+                        Stroke::new(3.0_f32, c32(BOOKMARKS[b % 5].1).gamma_multiply(a)),
+                    );
+                }
+                // Hacker theme: outlined "wireframe" nodes; other themes: flat filled circles
+                let fill = if hacker { cc.bg } else { col };
+                if n.group.is_some() {
+                    let back = if hacker {
+                        cc.bg
+                    } else {
+                        col.gamma_multiply(0.45)
+                    };
+                    let mid = if hacker {
+                        cc.bg
+                    } else {
+                        col.gamma_multiply(0.7)
+                    };
+                    let edge = Stroke::new(1.0_f32, if hacker { col } else { cc.node_outline });
+                    painter.circle(p + vec2(5.0, -5.0) * zoom, r, back, edge);
+                    painter.circle(p + vec2(2.5, -2.5) * zoom, r, mid, edge);
+                }
+                let ring = if sel {
+                    Stroke::new(3.0_f32, cc.select)
+                } else if hl {
+                    Stroke::new(3.0_f32, hl_col)
+                } else if is_hover {
+                    Stroke::new(2.0_f32, cc.hover)
+                } else if hacker {
+                    Stroke::new(1.5_f32, col)
+                } else {
+                    Stroke::new(1.0_f32, cc.node_outline.gamma_multiply(a))
+                };
+                painter.circle(p, r, fill, ring);
+                if let Some((tex, _)) = &pic {
+                    paint_pic(tex, true, ring);
+                } else if r > 7.0 {
+                    let gs = if n.group.is_some() {
+                        (r * 0.4).clamp(6.0, 30.0)
+                    } else {
+                        (r * 0.6).clamp(6.0, 32.0)
+                            / (glyph.chars().count().max(2) as f32 / 2.0).sqrt()
+                    };
+                    let text = if n.group.is_some() {
+                        n.members.len().to_string()
+                    } else {
+                        glyph
+                    };
+                    let glyph_col = if hacker {
+                        col
+                    } else {
+                        Color32::WHITE.gamma_multiply(a)
+                    };
+                    painter.text(p, Align2::CENTER_CENTER, text, label_font(gs), glyph_col);
+                }
             }
             if n.pinned {
                 painter.circle_filled(
@@ -1801,24 +2345,38 @@ impl App {
                     theme::ERR,
                 );
             }
+            if file_missing && r > 5.0 {
+                // the entity's file is not on this computer
+                let c = p + vec2(-r * 0.8, r * 0.8);
+                let rr = (4.5 * zoom.sqrt()).max(3.5);
+                painter.circle(c, rr, theme::ERR, Stroke::new(1.0_f32, cc.bg));
+                painter.text(
+                    c,
+                    Align2::CENTER_CENTER,
+                    "!",
+                    FontId::proportional(rr * 1.5),
+                    Color32::WHITE,
+                );
+            }
             if self.show_labels && (zoom > 0.3 || sel || is_hover) && (!faded || zoom > 0.7) {
                 let fs = (11.0 * zoom.sqrt()).clamp(9.5, 15.0);
+                let label = short_label.as_ref().unwrap_or(&n.label);
                 let text = if sel || is_hover {
-                    n.label.clone()
+                    label.clone()
                 } else {
-                    truncate(&n.label, 28)
+                    truncate(label, 28)
                 };
-                pill(
-                    p + vec2(0.0, r + 4.0),
+                // plain text label under the node (no background box)
+                painter.text(
+                    p + vec2(0.0, r + 3.0),
                     Align2::CENTER_TOP,
                     text,
-                    fs,
+                    label_font(fs),
                     if sel || is_hover {
                         cc.label
                     } else {
-                        cc.label.gamma_multiply(a * 0.9)
+                        cc.label.gamma_multiply(a)
                     },
-                    cc.label_bg.gamma_multiply(a),
                 );
             }
         }
@@ -1873,7 +2431,7 @@ impl App {
                 center + vec2(0.0, -8.0),
                 Align2::CENTER_CENTER,
                 "Start an investigation",
-                FontId::proportional(20.0),
+                label_font(20.0),
                 fg,
             );
             let steps = [
@@ -1886,7 +2444,7 @@ impl App {
                     center + vec2(0.0, 24.0 + i as f32 * 22.0),
                     Align2::CENTER_CENTER,
                     *t,
-                    FontId::proportional(14.0),
+                    label_font(14.0),
                     fg.gamma_multiply(0.6),
                 );
             }
@@ -2147,6 +2705,17 @@ impl App {
                 let p = self.ctx_world;
                 self.add_entity_at(&t, p);
             }
+            if ui
+                .button("Add files here…")
+                .on_hover_text("Documents, images or videos")
+                .clicked()
+            {
+                ui.close_menu();
+                if let Some(files) = rfd::FileDialog::new().pick_files() {
+                    let at = self.ctx_world;
+                    self.add_files(files, Some(at), vec![]);
+                }
+            }
             if ui.button("Import text / paste entities…").clicked() {
                 self.text_import = Some(TextImport {
                     text: String::new(),
@@ -2169,6 +2738,22 @@ impl App {
         ui.separator();
         ui.menu_button("Run transform", |ui| self.transform_menu_items(ui));
         ui.menu_button("Run machine", |ui| self.machine_menu_items(ui));
+        if ui
+            .button("Attach files…")
+            .on_hover_text("Add documents, images or videos linked to the selection")
+            .clicked()
+        {
+            ui.close_menu();
+            self.pick_and_attach();
+        }
+        if ui
+            .button("Add social media…")
+            .on_hover_text("LinkedIn, Instagram, Facebook, X, TikTok and more")
+            .clicked()
+        {
+            ui.close_menu();
+            self.open_social_picker(ui.ctx());
+        }
         ui.separator();
         ui.menu_button("Select", |ui| self.select_menu_items(ui));
         let mut bm: Option<Option<usize>> = None;
@@ -2238,244 +2823,870 @@ impl App {
                     .inner_margin(egui::Margin::symmetric(8, 5)),
             )
             .show(ctx, |ui| {
-            egui::menu::bar(ui, |ui| {
-                // brand mark: a tiny version of the logo
-                let (r, p) = ui.allocate_painter(vec2(22.0, 20.0), Sense::hover());
-                let c = r.rect.center();
-                let pts = [c + vec2(0.0, -5.5), c + vec2(-6.0, 5.0), c + vec2(6.0, 5.0)];
-                for (i, j) in [(0, 1), (0, 2), (1, 2)] {
-                    p.line_segment([pts[i], pts[j]], Stroke::new(1.5_f32, Color32::from_gray(140)));
-                }
-                p.circle_filled(pts[0], 3.6, theme::ACCENT);
-                p.circle_filled(pts[1], 3.0, Color32::from_rgb(240, 140, 46));
-                p.circle_filled(pts[2], 3.0, Color32::from_rgb(42, 163, 184));
-                ui.label(RichText::new("mThreads").strong());
-                ui.add_space(6.0);
-                ui.menu_button("File", |ui| {
-                    if ui.button("New graph  (Ctrl+N)").clicked() {
-                        self.new_graph();
-                        ui.close_menu();
+                egui::menu::bar(ui, |ui| {
+                    // brand mark: a tiny version of the logo
+                    let (r, p) = ui.allocate_painter(vec2(22.0, 20.0), Sense::hover());
+                    let c = r.rect.center();
+                    let pts = [c + vec2(0.0, -5.5), c + vec2(-6.0, 5.0), c + vec2(6.0, 5.0)];
+                    for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+                        p.line_segment(
+                            [pts[i], pts[j]],
+                            Stroke::new(1.5_f32, Color32::from_gray(140)),
+                        );
                     }
-                    if ui.button("Open…  (Ctrl+O)").clicked() {
-                        ui.close_menu();
+                    p.circle_filled(pts[0], 3.6, theme::accent());
+                    p.circle_filled(pts[1], 3.0, Color32::from_rgb(240, 140, 46));
+                    p.circle_filled(pts[2], 3.0, Color32::from_rgb(42, 163, 184));
+                    ui.label(RichText::new("mThreads").strong());
+                    ui.add_space(6.0);
+                    ui.menu_button("File", |ui| {
+                        if ui.button("New graph  (Ctrl+N)").clicked() {
+                            self.new_graph();
+                            ui.close_menu();
+                        }
+                        if ui.button("Open…  (Ctrl+O)").clicked() {
+                            ui.close_menu();
+                            self.open();
+                        }
+                        if ui.button("Save  (Ctrl+S)").clicked() {
+                            ui.close_menu();
+                            self.save();
+                        }
+                        if ui.button("Save as…").clicked() {
+                            ui.close_menu();
+                            self.save_as();
+                        }
+                        ui.separator();
+                        ui.menu_button("Import", |ui| {
+                            if ui.button("Table: CSV / Excel (.csv .xlsx .xls)…").clicked() {
+                                ui.close_menu();
+                                self.start_csv_import();
+                            }
+                            if ui
+                                .button("Maltego graph / bundle / GraphML / evidence zip…")
+                                .clicked()
+                            {
+                                ui.close_menu();
+                                if let Some(p) = rfd::FileDialog::new()
+                                    .add_filter(
+                                        "Maltego & graph files",
+                                        &["mtgx", "mtgl", "mtz", "graphml", "zip"],
+                                    )
+                                    .pick_file()
+                                {
+                                    self.open_path(p);
+                                }
+                            }
+                            if ui.button("Text / paste (auto-detect entities)…").clicked() {
+                                self.text_import = Some(TextImport {
+                                    text: String::new(),
+                                    per_line: false,
+                                    etype: "Phrase".into(),
+                                    link_to_selected: false,
+                                });
+                                ui.close_menu();
+                            }
+                        });
+                        ui.menu_button("Export", |ui| {
+                            let groups: [(&str, &[(&str, &str)]); 4] = [
+                                (
+                                    "Graph files",
+                                    &[
+                                        ("mtgx", "Maltego graph (.mtgx)…"),
+                                        ("mtgl", "Maltego graph (.mtgl)…"),
+                                        ("graphml", "GraphML (Gephi, yEd, Cytoscape)…"),
+                                    ],
+                                ),
+                                (
+                                    "Reports",
+                                    &[("pdf", "PDF report…"), ("report", "HTML report…")],
+                                ),
+                                (
+                                    "Images",
+                                    &[
+                                        ("png", "PNG image…"),
+                                        ("jpg", "JPEG image…"),
+                                        ("bmp", "BMP image…"),
+                                        ("svg", "SVG vector image…"),
+                                    ],
+                                ),
+                                (
+                                    "Tables",
+                                    &[
+                                        ("xlsx", "Excel workbook (.xlsx)…"),
+                                        ("entities", "Entities (.csv)…"),
+                                        ("links", "Links (.csv)…"),
+                                    ],
+                                ),
+                            ];
+                            for (gname, items) in groups {
+                                ui.label(RichText::new(gname).small().weak());
+                                for (k, name) in items {
+                                    if ui.button(*name).clicked() {
+                                        ui.close_menu();
+                                        self.export(k);
+                                    }
+                                }
+                            }
+                        });
+                        ui.separator();
+                        if ui.button("Exit").clicked() {
+                            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                    });
+                    ui.add_space(4.0);
+                    for (t, name) in [
+                        (RibbonTab::Investigate, "Investigate"),
+                        (RibbonTab::View, "View"),
+                        (RibbonTab::Layout, "Layout"),
+                        (RibbonTab::Transforms, "Transforms"),
+                        (RibbonTab::ImportExport, "Import | Export"),
+                        (RibbonTab::Settings, "Settings"),
+                    ] {
+                        if ribbon::tab(ui, name, self.ribbon_tab == t) {
+                            self.ribbon_tab = t;
+                        }
+                    }
+                    ui.add_space(8.0);
+                    ui.separator();
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut self.search)
+                            .hint_text("Search graph… (Ctrl+F)")
+                            .desired_width(200.0),
+                    );
+                    if self.focus_search {
+                        r.request_focus();
+                        self.focus_search = false;
+                    }
+                    if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        self.do_search();
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if !self.jobs.running.is_empty() {
+                            if ui.button("Stop").clicked() {
+                                self.jobs.stop_all();
+                            }
+                            let names: Vec<String> = self
+                                .jobs
+                                .running
+                                .values()
+                                .map(|j| j.label.clone())
+                                .collect();
+                            ui.label(format!("{} running", names.len()))
+                                .on_hover_text(names.join("\n"));
+                            ui.spinner();
+                        }
+                    });
+                });
+                ui.add_space(3.0);
+                egui::Frame::new()
+                    .fill(ui.visuals().faint_bg_color)
+                    .corner_radius(6)
+                    .inner_margin(egui::Margin::symmetric(6, 4))
+                    .show(ui, |ui| {
+                        egui::ScrollArea::horizontal()
+                            .id_salt("ribbon_scroll")
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 2.0;
+                                    self.ribbon_band(ui);
+                                });
+                            });
+                    });
+            });
+    }
+
+    // ---------------- ribbon toolbar ----------------
+
+    fn ribbon_band(&mut self, ui: &mut egui::Ui) {
+        use ribbon::{big, column, dropdown, group, small, toggle, Ic};
+        let has_sel = !self.selected.is_empty();
+        match self.ribbon_tab {
+            RibbonTab::Investigate => {
+                group(ui, "Graph", |ui| {
+                    if big(ui, Ic::New, "New", true, false)
+                        .on_hover_text("New graph (Ctrl+N)")
+                        .clicked()
+                    {
+                        self.new_graph();
+                    }
+                    if big(ui, Ic::Open, "Open", true, false)
+                        .on_hover_text("Open a graph (Ctrl+O)")
+                        .clicked()
+                    {
                         self.open();
                     }
-                    if ui.button("Save  (Ctrl+S)").clicked() {
-                        ui.close_menu();
+                    if big(ui, Ic::Save, "Save", true, false)
+                        .on_hover_text("Save (Ctrl+S)")
+                        .clicked()
+                    {
                         self.save();
                     }
-                    if ui.button("Save as…").clicked() {
-                        ui.close_menu();
-                        self.save_as();
+                });
+                group(ui, "Entities", |ui| {
+                    dropdown(ui, "new_entity", Ic::Types, "New entity", true, |ui| {
+                        self.new_entity_panel(ui)
+                    });
+                    if big(ui, Ic::Attach, "Add files", true, false)
+                        .on_hover_text(
+                            "Add documents, images or videos from your computer.\nSelect a person (or any entity) first to link the files to it.\nYou can also drag files onto an entity.",
+                        )
+                        .clicked()
+                    {
+                        self.pick_and_attach();
                     }
-                    ui.separator();
-                    ui.menu_button("Import", |ui| {
-                        if ui.button("Table: CSV / Excel (.csv .xlsx .xls)…").clicked() {
-                            ui.close_menu();
-                            self.start_csv_import();
+                    dropdown(ui, "social", Ic::Social, "Social media", true, |ui| {
+                        self.social_panel(ui)
+                    });
+                    column(ui, |ui| {
+                        if small(ui, Ic::Link, "Link selected", self.selected.len() >= 2).clicked()
+                        {
+                            self.link_selected();
                         }
-                        if ui.button("Maltego graph / bundle / GraphML / evidence zip…").clicked() {
-                            ui.close_menu();
-                            if let Some(p) = rfd::FileDialog::new()
-                                .add_filter("Maltego & graph files", &["mtgx", "mtgl", "mtz", "graphml", "zip"])
-                                .pick_file()
-                            {
-                                self.open_path(p);
-                            }
+                        if small(ui, Ic::Merge, "Merge selected", self.selected.len() >= 2)
+                            .clicked()
+                        {
+                            self.merge_selected();
                         }
-                        if ui.button("Text / paste (auto-detect entities)…").clicked() {
-                            self.text_import = Some(TextImport { text: String::new(), per_line: false, etype: "Phrase".into(), link_to_selected: false });
-                            ui.close_menu();
+                        if small(ui, Ic::Settings, "New entity type…", true).clicked() {
+                            self.win_types = true;
                         }
                     });
-                    ui.menu_button("Export", |ui| {
-                        let groups: [(&str, &[(&str, &str)]); 4] = [
-                            ("Graph files", &[
-                                ("mtgx", "Maltego graph (.mtgx)…"),
-                                ("mtgl", "Maltego graph (.mtgl)…"),
-                                ("graphml", "GraphML (Gephi, yEd, Cytoscape)…"),
-                            ]),
-                            ("Reports", &[("pdf", "PDF report…"), ("report", "HTML report…")]),
-                            ("Images", &[
-                                ("png", "PNG image…"),
-                                ("jpg", "JPEG image…"),
-                                ("bmp", "BMP image…"),
-                                ("svg", "SVG vector image…"),
-                            ]),
-                            ("Tables", &[
-                                ("xlsx", "Excel workbook (.xlsx)…"),
-                                ("entities", "Entities (.csv)…"),
-                                ("links", "Links (.csv)…"),
-                            ]),
-                        ];
-                        for (gname, items) in groups {
-                            ui.label(RichText::new(gname).small().weak());
-                            for (k, name) in items {
-                                if ui.button(*name).clicked() {
-                                    ui.close_menu();
-                                    self.export(k);
+                });
+                group(ui, "Edit", |ui| {
+                    column(ui, |ui| {
+                        if small(ui, Ic::Undo, "Undo", !self.undo.is_empty()).clicked() {
+                            self.undo();
+                        }
+                        if small(ui, Ic::Redo, "Redo", !self.redo.is_empty()).clicked() {
+                            self.redo();
+                        }
+                        if small(ui, Ic::Copy, "Copy values", has_sel).clicked() {
+                            self.copy_values();
+                        }
+                    });
+                    column(ui, |ui| {
+                        if small(ui, Ic::Delete, "Delete", has_sel || self.sel_link.is_some())
+                            .clicked()
+                        {
+                            self.delete_selected();
+                        }
+                    });
+                });
+                group(ui, "Selection", |ui| {
+                    column(ui, |ui| {
+                        if small(ui, Ic::SelectAll, "Select all", true).clicked() {
+                            self.selected = self.graph.entities.keys().copied().collect();
+                        }
+                        if small(ui, Ic::Invert, "Invert selection", true).clicked() {
+                            self.invert_selection();
+                        }
+                        if small(ui, Ic::SameType, "Same type", has_sel).clicked() {
+                            self.select_same_type();
+                        }
+                    });
+                    column(ui, |ui| {
+                        if small(ui, Ic::Parents, "Add parents", has_sel).clicked() {
+                            self.select_related(true, false);
+                        }
+                        if small(ui, Ic::Children, "Add children", has_sel).clicked() {
+                            self.select_related(false, true);
+                        }
+                        if small(ui, Ic::Neighbours, "Add neighbours", has_sel).clicked() {
+                            self.select_related(true, true);
+                        }
+                    });
+                    column(ui, |ui| {
+                        if small(ui, Ic::Leaves, "Select leaves", true).clicked() {
+                            let ch: HashSet<Id> =
+                                self.graph.links.values().map(|l| l.from).collect();
+                            self.selected = self
+                                .graph
+                                .entities
+                                .keys()
+                                .filter(|i| !ch.contains(i))
+                                .copied()
+                                .collect();
+                        }
+                        if small(ui, Ic::Bookmark, "Bookmarked", true).clicked() {
+                            self.selected = self
+                                .graph
+                                .entities
+                                .values()
+                                .filter(|e| e.bookmark.is_some())
+                                .map(|e| e.id)
+                                .collect();
+                        }
+                    });
+                    dropdown(
+                        ui,
+                        "by_type",
+                        Ic::ByType,
+                        "By type",
+                        !self.graph.entities.is_empty(),
+                        |ui| {
+                            let present: BTreeSet<String> = self
+                                .graph
+                                .entities
+                                .values()
+                                .map(|e| e.etype.clone())
+                                .collect();
+                            let mut pick = None;
+                            for t in present {
+                                if ui.button(self.type_info(&t).2).clicked() {
+                                    pick = Some(t);
                                 }
                             }
-                        }
-                    });
-                    ui.separator();
-                    if ui.button("Exit").clicked() {
-                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                });
-                ui.menu_button("Edit", |ui| {
-                    if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo  (Ctrl+Z)")).clicked() {
-                        self.undo();
-                        ui.close_menu();
-                    }
-                    if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo  (Ctrl+Y)")).clicked() {
-                        self.redo();
-                        ui.close_menu();
-                    }
-                    ui.separator();
-                    if ui.button("Copy values  (Ctrl+C)").clicked() {
-                        self.copy_values();
-                        ui.close_menu();
-                    }
-                    if ui.button("Delete selected  (Del)").clicked() {
-                        self.delete_selected();
-                        ui.close_menu();
-                    }
-                    if ui.button("Merge selected").clicked() {
-                        self.merge_selected();
-                        ui.close_menu();
-                    }
-                    if ui.button("Link selected").clicked() {
-                        self.link_selected();
-                        ui.close_menu();
-                    }
-                    ui.separator();
-                    ui.menu_button("Select", |ui| self.select_menu_items(ui));
-                });
-                ui.menu_button("View", |ui| {
-                    ui.radio_value(&mut self.central, CentralTab::Graph, "Graph view");
-                    ui.radio_value(&mut self.central, CentralTab::List, "Entity list view");
-                    ui.separator();
-                    ui.label("Entity size (views)");
-                    for (m, n) in [
-                        (SizeMode::Normal, "Normal"),
-                        (SizeMode::Links, "Bubble: number of links"),
-                        (SizeMode::Incoming, "Bubble: incoming links"),
-                        (SizeMode::Outgoing, "Bubble: outgoing links"),
-                        (SizeMode::Weight, "Bubble: weight"),
-                    ] {
-                        ui.radio_value(&mut self.size_mode, m, n);
-                    }
-                    ui.separator();
-                    ui.checkbox(&mut self.show_labels, "Entity labels");
-                    ui.checkbox(&mut self.show_link_labels, "Link labels");
-                    ui.checkbox(&mut self.collections, "Collections (group similar entities)");
-                    ui.add(egui::Slider::new(&mut self.coll_threshold, 2..=100).text("collection size"));
-                    if ui.button("Expand all collections").clicked() {
-                        self.collections = false;
-                        ui.close_menu();
-                    }
-                    ui.separator();
-                    ui.menu_button("Show / hide entity types", |ui| {
-                        let present: BTreeSet<String> = self.graph.entities.values().map(|e| e.etype.clone()).collect();
-                        for t in present {
-                            let mut vis = !self.hidden_types.contains(&t);
-                            if ui.checkbox(&mut vis, self.type_info(&t).2).changed() {
-                                if vis {
-                                    self.hidden_types.remove(&t);
-                                } else {
-                                    self.hidden_types.insert(t);
-                                }
+                            if let Some(t) = &pick {
+                                self.select_type(t);
                             }
-                        }
-                        if ui.button("Show all").clicked() {
-                            self.hidden_types.clear();
-                        }
-                    });
-                    if ui.button("Fit to screen").clicked() {
+                            pick.is_some()
+                        },
+                    );
+                });
+                group(ui, "Path", |ui| {
+                    if big(
+                        ui,
+                        Ic::Path,
+                        "Shortest path",
+                        self.selected.len() == 2,
+                        false,
+                    )
+                    .on_hover_text("Select exactly 2 entities")
+                    .clicked()
+                    {
+                        self.shortest_path();
+                    }
+                    if big(
+                        ui,
+                        Ic::ClearPath,
+                        "Clear path",
+                        !self.highlight.is_empty(),
+                        false,
+                    )
+                    .clicked()
+                    {
+                        self.highlight.clear();
+                    }
+                });
+            }
+            RibbonTab::View => {
+                group(ui, "Views", |ui| {
+                    if big(
+                        ui,
+                        Ic::Graph,
+                        "Graph",
+                        true,
+                        self.central == CentralTab::Graph,
+                    )
+                    .clicked()
+                    {
+                        self.central = CentralTab::Graph;
+                    }
+                    if big(
+                        ui,
+                        Ic::List,
+                        "Entity list",
+                        true,
+                        self.central == CentralTab::List,
+                    )
+                    .clicked()
+                    {
+                        self.central = CentralTab::List;
+                    }
+                });
+                group(ui, "Zoom", |ui| {
+                    if big(ui, Ic::Fit, "Fit", true, false)
+                        .on_hover_text("Fit the graph to the screen")
+                        .clicked()
+                    {
                         self.fit();
-                        ui.close_menu();
                     }
-                    if ui.button("Reset zoom").clicked() {
+                    if big(ui, Ic::ZoomReset, "100%", true, false)
+                        .on_hover_text("Reset zoom")
+                        .clicked()
+                    {
                         self.zoom = 1.0;
-                        ui.close_menu();
                     }
                 });
-                ui.menu_button("Layout", |ui| self.layout_menu_items(ui));
-                ui.menu_button("Transforms", |ui| {
-                    ui.menu_button("Run on selection", |ui| self.transform_menu_items(ui));
-                    ui.separator();
-                    if ui.button("Transform manager…").clicked() {
+                group(ui, "Show", |ui| {
+                    column(ui, |ui| {
+                        toggle(ui, &mut self.show_labels, "Entity labels");
+                        toggle(ui, &mut self.show_link_labels, "Link labels");
+                        toggle(ui, &mut self.collections, "Collections");
+                    });
+                    column(ui, |ui| {
+                        ui.add(
+                            egui::Slider::new(&mut self.coll_threshold, 2..=100)
+                                .text("collection size"),
+                        );
+                        if small(
+                            ui,
+                            Ic::Collections,
+                            "Re-collapse",
+                            !self.expanded.is_empty(),
+                        )
+                        .clicked()
+                        {
+                            self.expanded.clear();
+                        }
+                    });
+                    dropdown(
+                        ui,
+                        "types_vis",
+                        Ic::Eye,
+                        "Types",
+                        !self.graph.entities.is_empty(),
+                        |ui| {
+                            let present: BTreeSet<String> = self
+                                .graph
+                                .entities
+                                .values()
+                                .map(|e| e.etype.clone())
+                                .collect();
+                            for t in present {
+                                let mut vis = !self.hidden_types.contains(&t);
+                                if ui.checkbox(&mut vis, self.type_info(&t).2).changed() {
+                                    if vis {
+                                        self.hidden_types.remove(&t);
+                                    } else {
+                                        self.hidden_types.insert(t);
+                                    }
+                                }
+                            }
+                            ui.separator();
+                            if ui.button("Show all").clicked() {
+                                self.hidden_types.clear();
+                            }
+                            false
+                        },
+                    );
+                });
+                group(ui, "Entity size", |ui| {
+                    column(ui, |ui| {
+                        ui.radio_value(&mut self.size_mode, SizeMode::Normal, "Normal");
+                        ui.radio_value(&mut self.size_mode, SizeMode::Links, "By links");
+                        ui.radio_value(&mut self.size_mode, SizeMode::Weight, "By weight");
+                    });
+                    column(ui, |ui| {
+                        ui.radio_value(&mut self.size_mode, SizeMode::Incoming, "Incoming");
+                        ui.radio_value(&mut self.size_mode, SizeMode::Outgoing, "Outgoing");
+                    });
+                });
+                self.appearance_group(ui);
+            }
+            RibbonTab::Layout => {
+                group(
+                    ui,
+                    "Layout (selection if 3+ selected, else whole graph)",
+                    |ui| {
+                        let mut pick = None;
+                        for (k, ic, name, tip) in [
+                            (
+                                LayoutKind::Organic,
+                                Ic::Organic,
+                                "Organic",
+                                "Clusters related entities naturally",
+                            ),
+                            (
+                                LayoutKind::Hierarchical,
+                                Ic::Tree,
+                                "Tree",
+                                "Top-down by link direction",
+                            ),
+                            (
+                                LayoutKind::Circular,
+                                Ic::Circle,
+                                "Circle",
+                                "Entities on a circle, grouped by type",
+                            ),
+                            (
+                                LayoutKind::Block,
+                                Ic::Block,
+                                "Block",
+                                "Grids grouped by entity type",
+                            ),
+                            (
+                                LayoutKind::Centrality,
+                                Ic::Central,
+                                "Central",
+                                "Most-connected entities in the centre",
+                            ),
+                        ] {
+                            if big(ui, ic, name, true, false).on_hover_text(tip).clicked() {
+                                pick = Some(k);
+                            }
+                        }
+                        if let Some(k) = pick {
+                            self.apply_layout(k);
+                        }
+                    },
+                );
+                group(ui, "Options", |ui| {
+                    column(ui, |ui| {
+                        let a = toggle(
+                            ui,
+                            &mut self.settings.lock_layout,
+                            "Lock layout (entities stay put)",
+                        )
+                        .changed();
+                        let b = toggle(
+                            ui,
+                            &mut self.settings.auto_layout,
+                            "Re-layout when transforms finish",
+                        )
+                        .changed();
+                        if a || b {
+                            let _ = self.settings.save();
+                        }
+                    });
+                });
+                group(ui, "Zoom", |ui| {
+                    if big(ui, Ic::Fit, "Fit", true, false).clicked() {
+                        self.fit();
+                    }
+                });
+            }
+            RibbonTab::Transforms => {
+                group(ui, "Run", |ui| {
+                    dropdown(ui, "run_tf", Ic::Run, "Run transform", has_sel, |ui| {
+                        self.transform_panel(ui)
+                    });
+                    dropdown(
+                        ui,
+                        "run_machine",
+                        Ic::Machine,
+                        "Run machine",
+                        has_sel,
+                        |ui| {
+                            let mut run = None;
+                            for (i, m) in self.machines.iter().enumerate() {
+                                if ui.button(&m.name).on_hover_text(&m.description).clicked() {
+                                    run = Some(i);
+                                }
+                            }
+                            if let Some(i) = run {
+                                self.run_machine(i);
+                            }
+                            run.is_some()
+                        },
+                    );
+                });
+                group(ui, "Manage", |ui| {
+                    if big(ui, Ic::Manage, "Transforms", true, false)
+                        .on_hover_text("Transform manager")
+                        .clicked()
+                    {
                         self.win_tm = true;
-                        ui.close_menu();
                     }
-                    if ui.button("Local transforms (your own scripts)…").clicked() {
-                        self.win_local = true;
-                        ui.close_menu();
-                    }
-                    if ui.button("Stop all running").clicked() {
-                        self.jobs.stop_all();
-                        ui.close_menu();
-                    }
-                });
-                ui.menu_button("Machines", |ui| {
-                    ui.label(RichText::new("Run on selection").weak());
-                    self.machine_menu_items(ui);
-                    ui.separator();
-                    if ui.button("Manage machines…").clicked() {
+                    if big(ui, Ic::Machine, "Machines", true, false)
+                        .on_hover_text("Manage machines")
+                        .clicked()
+                    {
                         self.load_machine_bufs();
                         self.win_machines = true;
-                        ui.close_menu();
+                    }
+                    if big(ui, Ic::Script, "Local scripts", true, false)
+                        .on_hover_text("Local transforms: run your own programs")
+                        .clicked()
+                    {
+                        self.win_local = true;
                     }
                 });
-                ui.menu_button("Settings", |ui| {
-                    if ui.button("Settings & API keys…").clicked() {
-                        self.win_settings = true;
-                        ui.close_menu();
+                group(ui, "Jobs", |ui| {
+                    if big(
+                        ui,
+                        Ic::Stop,
+                        "Stop all",
+                        !self.jobs.running.is_empty(),
+                        false,
+                    )
+                    .clicked()
+                    {
+                        self.jobs.stop_all();
                     }
-                    if ui
-                        .button("Open .mthx / .madhu files with mThreads")
-                        .on_hover_text("Registers the file types for your user account so double-clicking a graph opens it here")
+                });
+            }
+            RibbonTab::ImportExport => {
+                group(ui, "Import", |ui| {
+                    if big(ui, Ic::Table, "Table", true, false)
+                        .on_hover_text("CSV / Excel (.csv .xlsx .xls)")
+                        .clicked()
+                    {
+                        self.start_csv_import();
+                    }
+                    if big(ui, Ic::Import, "Graph file", true, false)
+                        .on_hover_text("Maltego graph / bundle / GraphML / evidence zip")
+                        .clicked()
+                    {
+                        if let Some(p) = rfd::FileDialog::new()
+                            .add_filter(
+                                "Maltego & graph files",
+                                &["mtgx", "mtgl", "mtz", "graphml", "zip"],
+                            )
+                            .pick_file()
+                        {
+                            self.open_path(p);
+                        }
+                    }
+                    if big(ui, Ic::Text, "Text", true, false)
+                        .on_hover_text("Paste text and auto-detect entities")
+                        .clicked()
+                    {
+                        self.text_import = Some(TextImport {
+                            text: String::new(),
+                            per_line: false,
+                            etype: "Phrase".into(),
+                            link_to_selected: false,
+                        });
+                    }
+                });
+                let groups: [ExportGroup; 4] = [
+                    (
+                        "graph",
+                        Ic::Export,
+                        "Graph file",
+                        &[
+                            ("mtgx", "Maltego graph (.mtgx)…"),
+                            ("mtgl", "Maltego graph (.mtgl)…"),
+                            ("graphml", "GraphML (Gephi, yEd, Cytoscape)…"),
+                        ],
+                    ),
+                    (
+                        "report",
+                        Ic::Report,
+                        "Report",
+                        &[("pdf", "PDF report…"), ("report", "HTML report…")],
+                    ),
+                    (
+                        "image",
+                        Ic::Image,
+                        "Image",
+                        &[
+                            ("png", "PNG image…"),
+                            ("jpg", "JPEG image…"),
+                            ("bmp", "BMP image…"),
+                            ("svg", "SVG vector image…"),
+                        ],
+                    ),
+                    (
+                        "table",
+                        Ic::Table,
+                        "Table",
+                        &[
+                            ("xlsx", "Excel workbook (.xlsx)…"),
+                            ("entities", "Entities (.csv)…"),
+                            ("links", "Links (.csv)…"),
+                        ],
+                    ),
+                ];
+                group(ui, "Export", |ui| {
+                    for (id, ic, name, items) in groups {
+                        dropdown(ui, id, ic, name, true, |ui| {
+                            let mut pick = None;
+                            for (k, label) in items {
+                                if ui.button(*label).clicked() {
+                                    pick = Some(*k);
+                                }
+                            }
+                            if let Some(k) = pick {
+                                self.export(k);
+                            }
+                            pick.is_some()
+                        });
+                    }
+                });
+                group(ui, "File", |ui| {
+                    if big(ui, Ic::SaveAs, "Save as", true, false).clicked() {
+                        self.save_as();
+                    }
+                });
+            }
+            RibbonTab::Settings => {
+                group(ui, "Settings", |ui| {
+                    if big(ui, Ic::Settings, "Settings & keys", true, false).clicked() {
+                        self.win_settings = true;
+                    }
+                    if big(ui, Ic::Types, "Entity types", true, false)
+                        .on_hover_text("Create your own entity types")
+                        .clicked()
+                    {
+                        self.win_types = true;
+                    }
+                    if big(ui, Ic::Associate, "File types", true, false)
+                        .on_hover_text(
+                            "Open .mthx / .madhu files with mThreads when double-clicked",
+                        )
                         .clicked()
                     {
                         self.associate_files();
-                        ui.close_menu();
-                    }
-                    if ui.button("Custom entity types…").clicked() {
-                        self.win_types = true;
-                        ui.close_menu();
-                    }
-                    if ui.checkbox(&mut self.settings.dark_mode, "Dark mode").changed() {
-                        self.apply_settings();
                     }
                 });
-                ui.menu_button("Help", |ui| {
-                    if ui.button("Shortcuts & about…").clicked() {
+                self.appearance_group(ui);
+                group(ui, "Help", |ui| {
+                    if big(ui, Ic::Help, "Shortcuts & about", true, false).clicked() {
                         self.win_about = true;
-                        ui.close_menu();
                     }
                 });
-                ui.separator();
-                let r = ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search graph… (Ctrl+F)").desired_width(220.0));
-                if self.focus_search {
-                    r.request_focus();
-                    self.focus_search = false;
+            }
+        }
+    }
+
+    /// Theme and entity style pickers (shown on the View and Settings tabs).
+    fn appearance_group(&mut self, ui: &mut egui::Ui) {
+        use ribbon::{column, group};
+        let mut changed = false;
+        group(ui, "Appearance", |ui| {
+            column(ui, |ui| {
+                for t in theme::Theme::ALL {
+                    changed |= ui
+                        .radio_value(&mut self.settings.theme, t, t.name())
+                        .changed();
                 }
-                if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    self.do_search();
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if !self.jobs.running.is_empty() {
-                        if ui.button("Stop").clicked() {
-                            self.jobs.stop_all();
-                        }
-                        let names: Vec<String> = self.jobs.running.values().map(|j| j.label.clone()).collect();
-                        ui.label(format!("{} running", names.len())).on_hover_text(names.join("\n"));
-                        ui.spinner();
-                    }
-                });
+            });
+            column(ui, |ui| {
+                changed |= ui
+                    .radio_value(&mut self.settings.node_style, NodeStyle::Icons, "Icons")
+                    .changed();
+                changed |= ui
+                    .radio_value(&mut self.settings.node_style, NodeStyle::Circles, "Circles")
+                    .changed();
             });
         });
+        if changed {
+            self.apply_settings();
+        }
+    }
+
+    /// Drop-down panel for "New entity": click a type to add one in the middle of the view.
+    fn new_entity_panel(&mut self, ui: &mut egui::Ui) -> bool {
+        ui.label(
+            RichText::new("Click a type to add it to the graph")
+                .small()
+                .weak(),
+        );
+        let mut cats: BTreeMap<String, Vec<(String, String, String, Color32)>> = BTreeMap::new();
+        for t in &self.types {
+            cats.entry(t.category.clone()).or_default().push((
+                t.id.clone(),
+                t.name.clone(),
+                t.glyph.clone(),
+                c32(t.color),
+            ));
+        }
+        let mut pick = None;
+        ribbon::scroll_list(ui, "new_entity", |ui| {
+            for (cat, list) in &cats {
+                ui.add_space(4.0);
+                theme::caption(ui, cat);
+                for (id, name, glyph, col) in list {
+                    let r = ui.horizontal(|ui| {
+                        let (rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+                        let detail = if self.settings.theme == theme::Theme::Hacker {
+                            ui.visuals().window_fill
+                        } else {
+                            Color32::WHITE
+                        };
+                        icons::draw(
+                            ui.painter(),
+                            id,
+                            glyph,
+                            rect.center(),
+                            16.0,
+                            *col,
+                            detail,
+                            false,
+                        );
+                        ui.add(egui::Button::new(name.as_str()).frame(false))
+                    });
+                    if r.inner.clicked() {
+                        pick = Some(id.clone());
+                    }
+                }
+            }
+        });
+        if let Some(t) = &pick {
+            // offset each new entity a little so several don't stack exactly
+            let n = self.graph.entities.len() as f32;
+            let c = self.view_center_world()
+                + vec2((n * 37.0) % 120.0 - 60.0, (n * 23.0) % 80.0 - 40.0);
+            self.add_entity_at(t, c);
+            self.push_log("New entity added: type its value in the Details panel.".into());
+        }
+        pick.is_some()
+    }
+
+    /// Drop-down panel listing the transforms that apply to the selection, by category.
+    fn transform_panel(&mut self, ui: &mut egui::Ui) -> bool {
+        let types: HashSet<String> = self
+            .selected
+            .iter()
+            .filter_map(|i| self.graph.entities.get(i))
+            .map(|e| e.etype.clone())
+            .collect();
+        if types.is_empty() {
+            ui.label("Select entities first");
+            return false;
+        }
+        let mut cats: BTreeMap<String, Vec<TfRow>> = BTreeMap::new();
+        for t in &self.reg {
+            if types.iter().any(|ty| t.accepts(ty)) {
+                let missing = t
+                    .key
+                    .map(|k| self.settings.key(k).trim().is_empty())
+                    .unwrap_or(false);
+                cats.entry(t.category.clone()).or_default().push((
+                    t.id.clone(),
+                    t.name.clone(),
+                    t.desc.clone(),
+                    missing,
+                ));
+            }
+        }
+        let mut run: Option<Vec<String>> = None;
+        if ui
+            .button(RichText::new("Run all applicable transforms").strong())
+            .on_hover_text("Runs every keyless transform in every category")
+            .clicked()
+        {
+            run = Some(
+                cats.values()
+                    .flatten()
+                    .filter(|x| !x.3 && !x.0.starts_with("search."))
+                    .map(|x| x.0.clone())
+                    .collect(),
+            );
+        }
+        ui.separator();
+        ribbon::scroll_list(ui, "transforms", |ui| {
+            for (cat, list) in &cats {
+                egui::CollapsingHeader::new(format!("{} ({})", cat, list.len()))
+                    .id_salt(("tf_cat", cat))
+                    .show(ui, |ui| {
+                        if ui
+                            .button(RichText::new("Run all in this category").strong())
+                            .clicked()
+                        {
+                            run = Some(list.iter().filter(|x| !x.3).map(|x| x.0.clone()).collect());
+                        }
+                        for (id, name, desc, missing) in list {
+                            let label = if *missing {
+                                format!("{}  (needs key)", name)
+                            } else {
+                                name.clone()
+                            };
+                            if ui.button(label).on_hover_text(desc).clicked() {
+                                run = Some(vec![id.clone()]);
+                            }
+                        }
+                    });
+            }
+        });
+        let close = run.is_some();
+        if let Some(r) = run {
+            self.run_transforms(&r);
+        }
+        close
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
@@ -2574,8 +3785,27 @@ impl App {
                             for t in list {
                                 ui.horizontal(|ui| {
                                     let (r, p) =
-                                        ui.allocate_painter(vec2(16.0, 20.0), Sense::hover());
-                                    p.circle_filled(r.rect.center(), 6.5, c32(t.color));
+                                        ui.allocate_painter(vec2(18.0, 20.0), Sense::hover());
+                                    if self.settings.node_style == NodeStyle::Icons {
+                                        let detail = if self.settings.theme == theme::Theme::Hacker
+                                        {
+                                            ui.visuals().panel_fill
+                                        } else {
+                                            Color32::WHITE
+                                        };
+                                        icons::draw(
+                                            &p,
+                                            &t.id,
+                                            &t.glyph,
+                                            r.rect.center(),
+                                            16.0,
+                                            c32(t.color),
+                                            detail,
+                                            false,
+                                        );
+                                    } else {
+                                        p.circle_filled(r.rect.center(), 6.5, c32(t.color));
+                                    }
                                     ui.dnd_drag_source(
                                         egui::Id::new(("palette", &t.id)),
                                         t.id.clone(),
@@ -2661,7 +3891,7 @@ impl App {
             ] {
                 let on = self.right == tab;
                 let txt = if on {
-                    RichText::new(name).strong().color(theme::ACCENT_SOFT)
+                    RichText::new(name).strong().color(theme::accent_soft())
                 } else {
                     RichText::new(name)
                 };
@@ -2673,7 +3903,7 @@ impl App {
                             b.left_bottom() + vec2(0.0, 3.0),
                             b.right_bottom() + vec2(0.0, 3.0),
                         ],
-                        Stroke::new(2.0_f32, theme::ACCENT),
+                        Stroke::new(2.0_f32, theme::accent()),
                     );
                 }
                 if r.clicked() {
@@ -2719,12 +3949,31 @@ impl App {
             return;
         };
         let mut e = orig.clone();
-        let (col, _, tname) = self.type_info(&e.etype);
+        let (col, glyph, tname) = self.type_info(&e.etype);
         ui.horizontal(|ui| {
             let (r, p) = ui.allocate_painter(vec2(22.0, 22.0), Sense::hover());
-            p.circle_filled(r.rect.center(), 10.0, col);
+            if self.settings.node_style == NodeStyle::Icons {
+                let detail = if self.settings.theme == theme::Theme::Hacker {
+                    ui.visuals().panel_fill
+                } else {
+                    Color32::WHITE
+                };
+                icons::draw(
+                    &p,
+                    &e.etype,
+                    &glyph,
+                    r.rect.center(),
+                    20.0,
+                    col,
+                    detail,
+                    false,
+                );
+            } else {
+                p.circle_filled(r.rect.center(), 10.0, col);
+            }
             ui.heading(&tname);
         });
+        let attach = self.file_section(ui, &mut e);
         let mut goto: Option<Id> = None;
         egui::Grid::new("details")
             .num_columns(2)
@@ -2778,6 +4027,8 @@ impl App {
             .default_open(true)
             .show(ui, |ui| {
                 let mut remove = None;
+                // fixed widths: text boxes inside a grid otherwise shrink to a few characters
+                let vw = (ui.available_width() - 150.0).clamp(120.0, 420.0);
                 egui::Grid::new("props")
                     .num_columns(3)
                     .striped(true)
@@ -2788,7 +4039,7 @@ impl App {
                             ui.label(RichText::new(&k).strong());
                             let mut v = e.props[&k].clone();
                             if ui
-                                .add(egui::TextEdit::singleline(&mut v).desired_width(170.0))
+                                .add_sized([vw, 20.0], egui::TextEdit::singleline(&mut v))
                                 .changed()
                             {
                                 e.props.insert(k.clone(), v);
@@ -2802,15 +4053,13 @@ impl App {
                             }
                             ui.end_row();
                         }
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.new_prop_k)
-                                .hint_text("name")
-                                .desired_width(80.0),
+                        ui.add_sized(
+                            [90.0, 20.0],
+                            egui::TextEdit::singleline(&mut self.new_prop_k).hint_text("name"),
                         );
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.new_prop_v)
-                                .hint_text("value")
-                                .desired_width(170.0),
+                        ui.add_sized(
+                            [vw, 20.0],
+                            egui::TextEdit::singleline(&mut self.new_prop_v).hint_text("value"),
                         );
                         if ui.small_button("Add").clicked() && !self.new_prop_k.trim().is_empty() {
                             e.props.insert(
@@ -2921,6 +4170,239 @@ impl App {
             self.selected = HashSet::from([g]);
             self.center_on(g);
         }
+        if let Some(files) = attach {
+            self.add_files(files, None, vec![id]);
+        }
+    }
+
+    /// Preview and actions for an entity's file, a person's photo, and "Attach files".
+    /// Returns files the user picked to attach (added after the entity edits are saved).
+    fn file_section(&mut self, ui: &mut egui::Ui, e: &mut Entity) -> Option<Vec<PathBuf>> {
+        let graph_path = self.path.clone();
+        let ctx = ui.ctx().clone();
+        let mut attach = None;
+        if let Some(stored) = e.props.get(media::FILE).cloned() {
+            let found = self.thumbs.resolve(&stored, graph_path.as_deref());
+            let mut replace: Option<PathBuf> = None;
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                match &found {
+                    Some(p) => {
+                        if let Some(tex) = self.thumbs.get(&ctx, p) {
+                            let w = ui.available_width().min(330.0);
+                            ui.add(
+                                egui::Image::from_texture(egui::load::SizedTexture::from_handle(
+                                    &tex,
+                                ))
+                                .max_width(w)
+                                .max_height(260.0)
+                                .corner_radius(4),
+                            );
+                        } else if media::can_preview(p) {
+                            ui.spinner();
+                        }
+                        let name = p
+                            .file_name()
+                            .map(|f| f.to_string_lossy().to_string())
+                            .unwrap_or_default();
+                        ui.label(RichText::new(name).strong())
+                            .on_hover_text(p.display().to_string());
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .button("Open")
+                                .on_hover_text("Open with the default app")
+                                .clicked()
+                            {
+                                let _ = open::that(p);
+                            }
+                            if ui.button("Show in folder").clicked() {
+                                media::show_in_folder(p);
+                            }
+                            if ui
+                                .button("Replace…")
+                                .on_hover_text("Point this entity at another file")
+                                .clicked()
+                            {
+                                replace = rfd::FileDialog::new().pick_file();
+                            }
+                        });
+                    }
+                    None => {
+                        ui.colored_label(theme::ERR, "File not found");
+                        ui.label(RichText::new(&stored).small().weak());
+                        if ui.button("Locate file…").clicked() {
+                            replace = rfd::FileDialog::new().pick_file();
+                        }
+                    }
+                }
+            });
+            if let Some(np) = replace {
+                if let Some(old) = &found {
+                    self.thumbs.forget(old);
+                }
+                self.thumbs.forget(&np);
+                e.props.extend(media::file_props(&np));
+            }
+        }
+        if e.etype == "Person" {
+            let mut choose = false;
+            let mut clear = false;
+            ui.horizontal(|ui| {
+                let photo = e
+                    .props
+                    .get(media::PHOTO)
+                    .and_then(|s| self.thumbs.resolve(s, graph_path.as_deref()))
+                    .and_then(|p| self.thumbs.get(&ctx, &p));
+                if let Some(tex) = photo {
+                    // centre-crop to a square so the round photo is not stretched
+                    let [w, h] = tex.size();
+                    let (w, h) = (w.max(1) as f32, h.max(1) as f32);
+                    let uv = if w > h {
+                        let d = (1.0 - h / w) / 2.0;
+                        Rect::from_min_max(Pos2::new(d, 0.0), Pos2::new(1.0 - d, 1.0))
+                    } else {
+                        let d = (1.0 - w / h) / 2.0;
+                        Rect::from_min_max(Pos2::new(0.0, d), Pos2::new(1.0, 1.0 - d))
+                    };
+                    ui.add(
+                        egui::Image::from_texture(egui::load::SizedTexture::from_handle(&tex))
+                            .uv(uv)
+                            .fit_to_exact_size(vec2(72.0, 72.0))
+                            .corner_radius(36),
+                    );
+                } else if e.props.contains_key(media::PHOTO) {
+                    ui.colored_label(theme::ERR, "Photo not found");
+                }
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("Photo").strong());
+                    choose = ui.button("Choose photo…").clicked();
+                    if e.props.contains_key(media::PHOTO) {
+                        clear = ui.button("Remove photo").clicked();
+                    }
+                });
+            });
+            if choose {
+                if let Some(p) = rfd::FileDialog::new()
+                    .add_filter(
+                        "Images",
+                        &["png", "jpg", "jpeg", "jfif", "bmp", "gif", "webp"],
+                    )
+                    .pick_file()
+                {
+                    self.thumbs.forget(&p);
+                    e.props.insert(media::PHOTO.into(), p.display().to_string());
+                }
+            }
+            if clear {
+                e.props.remove(media::PHOTO);
+            }
+        }
+        if e.etype == "SocialProfile" {
+            let url = e
+                .props
+                .get("url")
+                .cloned()
+                .filter(|u| !u.is_empty())
+                .or_else(|| e.value.starts_with("http").then(|| e.value.clone()));
+            let plat = e
+                .props
+                .get("platform")
+                .and_then(|p| social::by_name(p))
+                .or_else(|| social::by_url(&e.value));
+            ui.horizontal(|ui| {
+                if let Some(p) = plat {
+                    let (rect, _) = ui.allocate_exact_size(vec2(26.0, 20.0), Sense::hover());
+                    ui.painter()
+                        .rect_filled(rect, CornerRadius::same(4), social::color(p));
+                    ui.painter().text(
+                        rect.center(),
+                        Align2::CENTER_CENTER,
+                        p.short,
+                        FontId::proportional(11.0),
+                        Color32::WHITE,
+                    );
+                    ui.label(RichText::new(p.name).strong());
+                }
+                if let Some(u) = e.props.get("username") {
+                    ui.label(RichText::new(format!("@{u}")).weak());
+                }
+                if let Some(u) = &url {
+                    if ui
+                        .button("Open profile")
+                        .on_hover_text(u.as_str())
+                        .clicked()
+                    {
+                        let _ = open::that(u);
+                    }
+                }
+            });
+        }
+        if e.etype == "Person" {
+            let profiles: Vec<(String, String, Option<String>)> = self
+                .graph
+                .links
+                .values()
+                .filter(|l| l.from == e.id)
+                .filter_map(|l| self.graph.entities.get(&l.to))
+                .filter(|t| t.etype == "SocialProfile")
+                .map(|t| {
+                    let plat = t.props.get("platform").cloned().unwrap_or_default();
+                    let url = t
+                        .props
+                        .get("url")
+                        .cloned()
+                        .filter(|u| !u.is_empty())
+                        .or_else(|| t.value.starts_with("http").then(|| t.value.clone()));
+                    (plat, t.value.clone(), url)
+                })
+                .collect();
+            ui.label(RichText::new(format!("Social media ({})", profiles.len())).strong());
+            for (plat, value, url) in &profiles {
+                ui.horizontal(|ui| {
+                    let p = social::by_name(plat).or_else(|| social::by_url(value));
+                    let (rect, _) = ui.allocate_exact_size(vec2(22.0, 16.0), Sense::hover());
+                    let (c, short) = p
+                        .map(|p| (social::color(p), p.short))
+                        .unwrap_or((Color32::GRAY, "?"));
+                    ui.painter().rect_filled(rect, CornerRadius::same(3), c);
+                    ui.painter().text(
+                        rect.center(),
+                        Align2::CENTER_CENTER,
+                        short,
+                        FontId::proportional(10.0),
+                        Color32::WHITE,
+                    );
+                    if let Some(u) = url {
+                        if ui
+                            .link(truncate(value, 42))
+                            .on_hover_text("Open in browser")
+                            .clicked()
+                        {
+                            let _ = open::that(u);
+                        }
+                    } else {
+                        ui.label(truncate(value, 42));
+                    }
+                });
+            }
+            if ui
+                .button("Add social media…")
+                .on_hover_text("LinkedIn, Instagram, Facebook, X, TikTok and more")
+                .clicked()
+            {
+                self.open_social_picker(ui.ctx());
+            }
+        }
+        if !e.props.contains_key(media::FILE)
+            && ui
+                .button("Attach files…")
+                .on_hover_text("Add documents, images or videos linked to this entity")
+                .clicked()
+        {
+            attach = rfd::FileDialog::new().pick_files();
+        }
+        ui.separator();
+        attach
     }
 
     fn multi_details(&mut self, ui: &mut egui::Ui, sel: &[Id]) {
@@ -3097,7 +4579,7 @@ impl App {
                 if ui
                     .add(
                         egui::Button::new(
-                            RichText::new("Run all").small().color(theme::ACCENT_SOFT),
+                            RichText::new("Run all").small().color(theme::accent_soft()),
                         )
                         .frame(false),
                     )
@@ -3553,7 +5035,17 @@ impl App {
             ui.heading("Common subdomain wordlist");
             ui.add(egui::TextEdit::multiline(&mut s.common_subdomains).desired_rows(4).desired_width(f32::INFINITY));
             ui.separator();
-            ui.checkbox(&mut s.dark_mode, "Dark mode");
+            ui.horizontal(|ui| {
+                ui.label("Theme");
+                for t in theme::Theme::ALL {
+                    ui.radio_value(&mut s.theme, t, t.name());
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Entity style");
+                ui.radio_value(&mut s.node_style, NodeStyle::Icons, "Icons");
+                ui.radio_value(&mut s.node_style, NodeStyle::Circles, "Circles");
+            });
             ui.checkbox(&mut s.auto_layout, "Re-layout (organic) when transforms finish");
             ui.checkbox(&mut s.lock_layout, "Lock layout: existing entities don't move on auto re-layout");
             ui.label(RichText::new(format!("Settings file: {}", Settings::dir().join("settings.json").display())).small().weak());
@@ -3957,15 +5449,26 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_jobs();
         // files dragged from Explorer / the file manager onto the window
-        let dropped: Vec<PathBuf> = ctx.input(|i| {
-            i.raw
-                .dropped_files
-                .iter()
-                .filter_map(|f| f.path.clone())
-                .collect()
+        self.thumbs.poll(ctx);
+        let (dropped, drop_pos): (Vec<PathBuf>, Option<Pos2>) = ctx.input(|i| {
+            (
+                i.raw
+                    .dropped_files
+                    .iter()
+                    .filter_map(|f| f.path.clone())
+                    .collect(),
+                i.pointer.hover_pos(),
+            )
         });
-        for p in dropped {
+        // graph/table files open; documents, images and videos become file entities
+        let (imports, files): (Vec<PathBuf>, Vec<PathBuf>) = dropped
+            .into_iter()
+            .partition(|p| media::is_graph_or_table(p));
+        for p in imports {
             self.open_path(p);
+        }
+        if !files.is_empty() {
+            self.drop_files(files, drop_pos);
         }
         // screenshots requested for image/PDF export
         let ppp = ctx.pixels_per_point();
@@ -4012,58 +5515,6 @@ impl eframe::App for App {
                 ui.spacing_mut().item_spacing.x = 5.0;
                 ui.selectable_value(&mut self.central, CentralTab::Graph, "Graph");
                 ui.selectable_value(&mut self.central, CentralTab::List, "Entity list");
-                ui.separator();
-                if ui.button("Fit").clicked() {
-                    self.fit();
-                }
-                let mut pick = None;
-                for (k, n) in [
-                    (LayoutKind::Organic, "Organic"),
-                    (LayoutKind::Hierarchical, "Tree"),
-                    (LayoutKind::Circular, "Circle"),
-                    (LayoutKind::Block, "Block"),
-                    (LayoutKind::Centrality, "Central"),
-                ] {
-                    if ui
-                        .button(n)
-                        .on_hover_text("Layout (selection if 3+ selected)")
-                        .clicked()
-                    {
-                        pick = Some(k);
-                    }
-                }
-                if let Some(k) = pick {
-                    self.apply_layout(k);
-                }
-                ui.separator();
-                egui::ComboBox::from_id_salt("size")
-                    .selected_text(match self.size_mode {
-                        SizeMode::Normal => "Size: normal",
-                        SizeMode::Links => "Size: links",
-                        SizeMode::Incoming => "Size: in",
-                        SizeMode::Outgoing => "Size: out",
-                        SizeMode::Weight => "Size: weight",
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.size_mode, SizeMode::Normal, "Normal");
-                        ui.selectable_value(&mut self.size_mode, SizeMode::Links, "Bubble: links");
-                        ui.selectable_value(
-                            &mut self.size_mode,
-                            SizeMode::Incoming,
-                            "Bubble: incoming",
-                        );
-                        ui.selectable_value(
-                            &mut self.size_mode,
-                            SizeMode::Outgoing,
-                            "Bubble: outgoing",
-                        );
-                        ui.selectable_value(
-                            &mut self.size_mode,
-                            SizeMode::Weight,
-                            "Bubble: weight",
-                        );
-                    });
-                ui.checkbox(&mut self.collections, "Collections");
                 if !self.expanded.is_empty() && ui.small_button("re-collapse").clicked() {
                     self.expanded.clear();
                 }

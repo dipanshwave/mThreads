@@ -19,6 +19,42 @@ pub struct LocalTransform {
     pub timeout_secs: u64,
 }
 
+/// The app's colour theme.
+#[derive(Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq, Debug)]
+pub enum Theme {
+    #[default]
+    Dark,
+    Light,
+    /// Black and green terminal look with monospace text.
+    Hacker,
+}
+
+impl Theme {
+    pub const ALL: [Theme; 3] = [Theme::Dark, Theme::Light, Theme::Hacker];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Theme::Dark => "Dark",
+            Theme::Light => "Light",
+            Theme::Hacker => "Hacker",
+        }
+    }
+
+    pub fn is_dark(self) -> bool {
+        self != Theme::Light
+    }
+}
+
+/// How entities are drawn on the graph.
+#[derive(Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq, Debug)]
+pub enum NodeStyle {
+    /// A pictogram per entity type, label underneath.
+    #[default]
+    Icons,
+    /// Coloured circles with the type's short glyph.
+    Circles,
+}
+
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(default)]
 pub struct Settings {
@@ -35,6 +71,10 @@ pub struct Settings {
     pub local_transforms: Vec<LocalTransform>,
     pub custom_types: Vec<EntityType>,
     pub custom_machines: Vec<Machine>,
+    pub theme: Theme,
+    pub node_style: NodeStyle,
+    /// Old on/off switch from before `theme` existed; read only to migrate old settings files.
+    #[serde(skip_serializing)]
     pub dark_mode: bool,
     pub auto_layout: bool,
     pub lock_layout: bool,
@@ -58,6 +98,8 @@ impl Default for Settings {
             local_transforms: vec![],
             custom_types: vec![],
             custom_machines: vec![],
+            theme: Theme::Dark,
+            node_style: NodeStyle::Icons,
             dark_mode: true,
             auto_layout: false,
             lock_layout: false,
@@ -83,10 +125,17 @@ impl Settings {
     }
 
     pub fn load() -> Self {
-        std::fs::read_to_string(Self::dir().join("settings.json"))
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        let Some(text) = std::fs::read_to_string(Self::dir().join("settings.json")).ok() else {
+            return Self::default();
+        };
+        let Ok(mut s) = serde_json::from_str::<Settings>(&text) else {
+            return Self::default();
+        };
+        // settings saved before themes existed only have `dark_mode`
+        if !text.contains("\"theme\"") && !s.dark_mode {
+            s.theme = Theme::Light;
+        }
+        s
     }
 
     pub fn save(&self) -> Result<(), String> {

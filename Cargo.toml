@@ -23,7 +23,7 @@ sha2 = "0.10"
 zip = { version = "2", default-features = false, features = ["deflate", "aes-crypto"] }
 roxmltree = "0.20"
 calamine = "0.40"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp"] }
 
 # Windows: native TLS (SChannel) - no OpenSSL / C toolchain needed for TLS.
 [target.'cfg(windows)'.dependencies]

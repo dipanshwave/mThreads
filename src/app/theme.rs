@@ -5,12 +5,39 @@ use eframe::egui::{
     Stroke, TextStyle, Visuals,
 };
 
-/// Brand accent (matches the logo's blue node).
-pub const ACCENT: Color32 = Color32::from_rgb(59, 130, 246);
-pub const ACCENT_SOFT: Color32 = Color32::from_rgb(96, 165, 250);
+pub use crate::settings::Theme;
+use std::sync::atomic::{AtomicU8, Ordering};
+
 pub const OK: Color32 = Color32::from_rgb(74, 196, 128);
 pub const WARN: Color32 = Color32::from_rgb(245, 166, 35);
 pub const ERR: Color32 = Color32::from_rgb(240, 98, 98);
+
+/// The theme last passed to [`apply`], so colour helpers can follow it.
+static CURRENT: AtomicU8 = AtomicU8::new(0);
+
+pub fn current() -> Theme {
+    match CURRENT.load(Ordering::Relaxed) {
+        1 => Theme::Light,
+        2 => Theme::Hacker,
+        _ => Theme::Dark,
+    }
+}
+
+/// Main accent colour: blue (matches the logo), or terminal green in the Hacker theme.
+pub fn accent() -> Color32 {
+    match current() {
+        Theme::Hacker => Color32::from_rgb(0, 230, 90),
+        _ => Color32::from_rgb(59, 130, 246),
+    }
+}
+
+/// Lighter accent for text and highlights.
+pub fn accent_soft() -> Color32 {
+    match current() {
+        Theme::Hacker => Color32::from_rgb(120, 255, 160),
+        _ => Color32::from_rgb(96, 165, 250),
+    }
+}
 
 /// Colours used when painting the graph canvas.
 pub struct CanvasColors {
@@ -20,127 +47,196 @@ pub struct CanvasColors {
     pub edge_dim: Color32,
     pub label: Color32,
     pub label_bg: Color32,
-    pub shadow: Color32,
     pub select: Color32,
+    pub hover: Color32,
+    pub node_outline: Color32,
 }
 
-pub fn canvas(dark: bool) -> CanvasColors {
-    if dark {
-        CanvasColors {
+pub fn canvas(theme: Theme) -> CanvasColors {
+    match theme {
+        Theme::Dark => CanvasColors {
             bg: Color32::from_rgb(13, 17, 23),
             grid: Color32::from_rgb(33, 40, 51),
             edge: Color32::from_rgba_unmultiplied(139, 152, 173, 120),
             edge_dim: Color32::from_rgba_unmultiplied(139, 152, 173, 28),
             label: Color32::from_rgb(201, 209, 217),
             label_bg: Color32::from_rgba_unmultiplied(13, 17, 23, 200),
-            shadow: Color32::from_black_alpha(110),
             select: Color32::WHITE,
-        }
-    } else {
-        CanvasColors {
-            bg: Color32::from_rgb(248, 250, 252),
-            grid: Color32::from_rgb(222, 227, 234),
-            edge: Color32::from_rgba_unmultiplied(90, 104, 125, 125),
-            edge_dim: Color32::from_rgba_unmultiplied(90, 104, 125, 30),
+            hover: Color32::from_white_alpha(200),
+            node_outline: Color32::from_black_alpha(90),
+        },
+        Theme::Light => CanvasColors {
+            bg: Color32::from_rgb(250, 251, 253),
+            grid: Color32::from_rgb(220, 225, 232),
+            edge: Color32::from_rgba_unmultiplied(90, 104, 125, 140),
+            edge_dim: Color32::from_rgba_unmultiplied(90, 104, 125, 70),
             label: Color32::from_rgb(36, 41, 47),
-            label_bg: Color32::from_rgba_unmultiplied(248, 250, 252, 215),
-            shadow: Color32::from_black_alpha(45),
+            label_bg: Color32::from_rgba_unmultiplied(250, 251, 253, 215),
             select: Color32::from_rgb(29, 78, 216),
-        }
+            hover: Color32::from_black_alpha(150),
+            node_outline: Color32::from_black_alpha(60),
+        },
+        Theme::Hacker => CanvasColors {
+            bg: Color32::from_rgb(3, 7, 4),
+            grid: Color32::from_rgb(18, 42, 24),
+            edge: Color32::from_rgba_unmultiplied(0, 200, 80, 120),
+            edge_dim: Color32::from_rgba_unmultiplied(0, 200, 80, 26),
+            label: Color32::from_rgb(110, 240, 140),
+            label_bg: Color32::from_rgba_unmultiplied(3, 7, 4, 210),
+            select: Color32::from_rgb(200, 255, 215),
+            hover: Color32::from_rgb(120, 255, 160),
+            node_outline: Color32::from_rgb(0, 200, 80),
+        },
     }
 }
 
 /// Apply the mThreads theme to the whole app.
-pub fn apply(ctx: &egui::Context, dark: bool) {
-    let mut v = if dark {
+pub fn apply(ctx: &egui::Context, theme: Theme) {
+    CURRENT.store(
+        match theme {
+            Theme::Dark => 0,
+            Theme::Light => 1,
+            Theme::Hacker => 2,
+        },
+        Ordering::Relaxed,
+    );
+    let mut v = if theme.is_dark() {
         Visuals::dark()
     } else {
         Visuals::light()
     };
-    let r6 = CornerRadius::same(6);
-    if dark {
-        let panel = Color32::from_rgb(22, 27, 34);
-        v.panel_fill = panel;
-        v.window_fill = Color32::from_rgb(24, 30, 38);
-        v.extreme_bg_color = Color32::from_rgb(13, 17, 23);
-        v.faint_bg_color = Color32::from_rgb(28, 34, 43);
-        v.code_bg_color = Color32::from_rgb(30, 36, 46);
-        v.window_stroke = Stroke::new(1.0_f32, Color32::from_rgb(48, 56, 68));
-        let w = &mut v.widgets;
-        w.noninteractive.bg_fill = panel;
-        w.noninteractive.weak_bg_fill = panel;
-        w.noninteractive.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(40, 47, 58));
-        w.noninteractive.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(201, 209, 217));
-        w.inactive.bg_fill = Color32::from_rgb(36, 43, 54);
-        w.inactive.weak_bg_fill = Color32::from_rgb(33, 40, 50);
-        w.inactive.bg_stroke = Stroke::NONE;
-        w.inactive.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(214, 221, 229));
-        w.hovered.bg_fill = Color32::from_rgb(45, 54, 68);
-        w.hovered.weak_bg_fill = Color32::from_rgb(45, 54, 68);
-        w.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(70, 84, 104));
-        w.hovered.fg_stroke = Stroke::new(1.5_f32, Color32::WHITE);
-        w.active.bg_fill = Color32::from_rgb(52, 64, 82);
-        w.active.weak_bg_fill = Color32::from_rgb(52, 64, 82);
-        w.active.bg_stroke = Stroke::new(1.0_f32, ACCENT);
-        w.active.fg_stroke = Stroke::new(1.5_f32, Color32::WHITE);
-        w.open.bg_fill = Color32::from_rgb(36, 43, 54);
-        w.open.weak_bg_fill = Color32::from_rgb(36, 43, 54);
-        v.selection = Selection {
-            bg_fill: Color32::from_rgb(31, 78, 160),
-            stroke: Stroke::new(1.0_f32, Color32::from_rgb(191, 219, 254)),
-        };
-        v.hyperlink_color = ACCENT_SOFT;
-        v.window_shadow = Shadow {
-            offset: [0, 8],
-            blur: 24,
-            spread: 0,
-            color: Color32::from_black_alpha(120),
-        };
-        v.popup_shadow = Shadow {
-            offset: [0, 4],
-            blur: 14,
-            spread: 0,
-            color: Color32::from_black_alpha(110),
-        };
-    } else {
-        let panel = Color32::from_rgb(241, 244, 248);
-        v.panel_fill = panel;
-        v.window_fill = Color32::from_rgb(252, 253, 254);
-        v.extreme_bg_color = Color32::WHITE;
-        v.faint_bg_color = Color32::from_rgb(234, 238, 243);
-        v.window_stroke = Stroke::new(1.0_f32, Color32::from_rgb(208, 215, 222));
-        let w = &mut v.widgets;
-        w.noninteractive.bg_fill = panel;
-        w.noninteractive.weak_bg_fill = panel;
-        w.noninteractive.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(216, 222, 229));
-        w.noninteractive.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(36, 41, 47));
-        w.inactive.bg_fill = Color32::from_rgb(225, 230, 237);
-        w.inactive.weak_bg_fill = Color32::from_rgb(228, 233, 239);
-        w.inactive.bg_stroke = Stroke::NONE;
-        w.inactive.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(36, 41, 47));
-        w.hovered.bg_fill = Color32::from_rgb(212, 220, 230);
-        w.hovered.weak_bg_fill = Color32::from_rgb(212, 220, 230);
-        w.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(180, 192, 207));
-        w.active.bg_fill = Color32::from_rgb(198, 210, 226);
-        w.active.weak_bg_fill = Color32::from_rgb(198, 210, 226);
-        w.active.bg_stroke = Stroke::new(1.0_f32, ACCENT);
-        v.selection = Selection {
-            bg_fill: Color32::from_rgb(191, 219, 254),
-            stroke: Stroke::new(1.0_f32, Color32::from_rgb(29, 78, 216)),
-        };
-        v.hyperlink_color = Color32::from_rgb(29, 100, 216);
-        v.window_shadow = Shadow {
-            offset: [0, 8],
-            blur: 24,
-            spread: 0,
-            color: Color32::from_black_alpha(40),
-        };
-        v.popup_shadow = Shadow {
-            offset: [0, 4],
-            blur: 12,
-            spread: 0,
-            color: Color32::from_black_alpha(35),
-        };
+    let accent = accent();
+    let radius = if theme == Theme::Hacker { 2 } else { 6 };
+    match theme {
+        Theme::Dark => {
+            let panel = Color32::from_rgb(22, 27, 34);
+            v.panel_fill = panel;
+            v.window_fill = Color32::from_rgb(24, 30, 38);
+            v.extreme_bg_color = Color32::from_rgb(13, 17, 23);
+            v.faint_bg_color = Color32::from_rgb(28, 34, 43);
+            v.code_bg_color = Color32::from_rgb(30, 36, 46);
+            v.window_stroke = Stroke::new(1.0_f32, Color32::from_rgb(48, 56, 68));
+            let w = &mut v.widgets;
+            w.noninteractive.bg_fill = panel;
+            w.noninteractive.weak_bg_fill = panel;
+            w.noninteractive.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(40, 47, 58));
+            w.noninteractive.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(201, 209, 217));
+            w.inactive.bg_fill = Color32::from_rgb(36, 43, 54);
+            w.inactive.weak_bg_fill = Color32::from_rgb(33, 40, 50);
+            w.inactive.bg_stroke = Stroke::NONE;
+            w.inactive.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(214, 221, 229));
+            w.hovered.bg_fill = Color32::from_rgb(45, 54, 68);
+            w.hovered.weak_bg_fill = Color32::from_rgb(45, 54, 68);
+            w.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(70, 84, 104));
+            w.hovered.fg_stroke = Stroke::new(1.5_f32, Color32::WHITE);
+            w.active.bg_fill = Color32::from_rgb(52, 64, 82);
+            w.active.weak_bg_fill = Color32::from_rgb(52, 64, 82);
+            w.active.bg_stroke = Stroke::new(1.0_f32, accent);
+            w.active.fg_stroke = Stroke::new(1.5_f32, Color32::WHITE);
+            w.open.bg_fill = Color32::from_rgb(36, 43, 54);
+            w.open.weak_bg_fill = Color32::from_rgb(36, 43, 54);
+            v.selection = Selection {
+                bg_fill: Color32::from_rgb(31, 78, 160),
+                stroke: Stroke::new(1.0_f32, Color32::from_rgb(191, 219, 254)),
+            };
+            v.hyperlink_color = accent_soft();
+            v.window_shadow = Shadow {
+                offset: [0, 8],
+                blur: 24,
+                spread: 0,
+                color: Color32::from_black_alpha(120),
+            };
+            v.popup_shadow = Shadow {
+                offset: [0, 4],
+                blur: 14,
+                spread: 0,
+                color: Color32::from_black_alpha(110),
+            };
+        }
+        Theme::Light => {
+            let panel = Color32::from_rgb(243, 245, 248);
+            v.panel_fill = panel;
+            v.window_fill = Color32::WHITE;
+            v.extreme_bg_color = Color32::WHITE;
+            v.faint_bg_color = Color32::from_rgb(236, 240, 244);
+            v.code_bg_color = Color32::from_rgb(236, 240, 244);
+            v.window_stroke = Stroke::new(1.0_f32, Color32::from_rgb(208, 215, 222));
+            let w = &mut v.widgets;
+            w.noninteractive.bg_fill = panel;
+            w.noninteractive.weak_bg_fill = panel;
+            w.noninteractive.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(216, 222, 229));
+            w.noninteractive.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(36, 41, 47));
+            w.inactive.bg_fill = Color32::from_rgb(228, 232, 238);
+            w.inactive.weak_bg_fill = Color32::from_rgb(230, 234, 240);
+            w.inactive.bg_stroke = Stroke::NONE;
+            w.inactive.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(36, 41, 47));
+            w.hovered.bg_fill = Color32::from_rgb(214, 222, 232);
+            w.hovered.weak_bg_fill = Color32::from_rgb(214, 222, 232);
+            w.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(180, 192, 207));
+            w.hovered.fg_stroke = Stroke::new(1.5_f32, Color32::from_rgb(15, 20, 26));
+            w.active.bg_fill = Color32::from_rgb(200, 212, 228);
+            w.active.weak_bg_fill = Color32::from_rgb(200, 212, 228);
+            w.active.bg_stroke = Stroke::new(1.0_f32, accent);
+            w.active.fg_stroke = Stroke::new(1.5_f32, Color32::from_rgb(15, 20, 26));
+            w.open.bg_fill = Color32::from_rgb(228, 232, 238);
+            w.open.weak_bg_fill = Color32::from_rgb(228, 232, 238);
+            v.selection = Selection {
+                bg_fill: Color32::from_rgb(191, 219, 254),
+                stroke: Stroke::new(1.0_f32, Color32::from_rgb(29, 78, 216)),
+            };
+            v.hyperlink_color = Color32::from_rgb(29, 100, 216);
+            v.window_shadow = Shadow {
+                offset: [0, 6],
+                blur: 18,
+                spread: 0,
+                color: Color32::from_black_alpha(35),
+            };
+            v.popup_shadow = Shadow {
+                offset: [0, 3],
+                blur: 10,
+                spread: 0,
+                color: Color32::from_black_alpha(30),
+            };
+        }
+        Theme::Hacker => {
+            let green = Color32::from_rgb(110, 240, 140);
+            let bright = Color32::from_rgb(190, 255, 205);
+            let line = Color32::from_rgb(20, 70, 35);
+            let panel = Color32::from_rgb(6, 11, 7);
+            v.override_text_color = Some(green);
+            v.panel_fill = panel;
+            v.window_fill = Color32::from_rgb(8, 14, 9);
+            v.extreme_bg_color = Color32::BLACK;
+            v.faint_bg_color = Color32::from_rgb(10, 20, 12);
+            v.code_bg_color = Color32::from_rgb(10, 20, 12);
+            v.window_stroke = Stroke::new(1.0_f32, Color32::from_rgb(0, 150, 60));
+            let w = &mut v.widgets;
+            w.noninteractive.bg_fill = panel;
+            w.noninteractive.weak_bg_fill = panel;
+            w.noninteractive.bg_stroke = Stroke::new(1.0_f32, line);
+            w.noninteractive.fg_stroke = Stroke::new(1.0_f32, green);
+            w.inactive.bg_fill = Color32::from_rgb(12, 26, 15);
+            w.inactive.weak_bg_fill = Color32::from_rgb(10, 22, 13);
+            w.inactive.bg_stroke = Stroke::new(1.0_f32, line);
+            w.inactive.fg_stroke = Stroke::new(1.0_f32, green);
+            w.hovered.bg_fill = Color32::from_rgb(16, 44, 22);
+            w.hovered.weak_bg_fill = Color32::from_rgb(16, 44, 22);
+            w.hovered.bg_stroke = Stroke::new(1.0_f32, accent);
+            w.hovered.fg_stroke = Stroke::new(1.5_f32, bright);
+            w.active.bg_fill = Color32::from_rgb(20, 64, 30);
+            w.active.weak_bg_fill = Color32::from_rgb(20, 64, 30);
+            w.active.bg_stroke = Stroke::new(1.0_f32, accent);
+            w.active.fg_stroke = Stroke::new(1.5_f32, bright);
+            w.open.bg_fill = Color32::from_rgb(12, 26, 15);
+            w.open.weak_bg_fill = Color32::from_rgb(12, 26, 15);
+            v.selection = Selection {
+                bg_fill: Color32::from_rgb(0, 90, 35),
+                stroke: Stroke::new(1.0_f32, bright),
+            };
+            v.hyperlink_color = accent_soft();
+            v.window_shadow = Shadow::NONE;
+            v.popup_shadow = Shadow::NONE;
+        }
     }
     for wv in [
         &mut v.widgets.noninteractive,
@@ -149,14 +245,25 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
         &mut v.widgets.active,
         &mut v.widgets.open,
     ] {
-        wv.corner_radius = r6;
+        wv.corner_radius = CornerRadius::same(radius);
         wv.expansion = 0.0;
     }
-    v.window_corner_radius = CornerRadius::same(10);
-    v.menu_corner_radius = CornerRadius::same(8);
+    v.window_corner_radius = CornerRadius::same(if theme == Theme::Hacker { 2 } else { 10 });
+    v.menu_corner_radius = CornerRadius::same(if theme == Theme::Hacker { 2 } else { 8 });
     v.indent_has_left_vline = false;
     v.striped = true;
 
+    // the Hacker theme uses monospace everywhere for a terminal feel
+    let family = if theme == Theme::Hacker {
+        FontFamily::Monospace
+    } else {
+        FontFamily::Proportional
+    };
+    let (body, small) = if theme == Theme::Hacker {
+        (13.0, 11.0)
+    } else {
+        (13.5, 11.0)
+    };
     ctx.style_mut(|s| {
         s.visuals = v;
         let sp = &mut s.spacing;
@@ -168,19 +275,10 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
         sp.window_margin = Margin::same(12);
         sp.icon_spacing = 6.0;
         s.text_styles = [
-            (
-                TextStyle::Heading,
-                FontId::new(18.0, FontFamily::Proportional),
-            ),
-            (TextStyle::Body, FontId::new(13.5, FontFamily::Proportional)),
-            (
-                TextStyle::Button,
-                FontId::new(13.5, FontFamily::Proportional),
-            ),
-            (
-                TextStyle::Small,
-                FontId::new(11.0, FontFamily::Proportional),
-            ),
+            (TextStyle::Heading, FontId::new(18.0, family.clone())),
+            (TextStyle::Body, FontId::new(body, family.clone())),
+            (TextStyle::Button, FontId::new(body, family.clone())),
+            (TextStyle::Small, FontId::new(small, family.clone())),
             (
                 TextStyle::Monospace,
                 FontId::new(12.5, FontFamily::Monospace),
@@ -214,7 +312,7 @@ pub fn run_row(ui: &mut egui::Ui, text: egui::RichText, enabled: bool) -> egui::
                     c + egui::vec2(-4.0, 5.0),
                 ],
                 if enabled {
-                    ACCENT_SOFT
+                    accent_soft()
                 } else {
                     v.weak_text_color()
                 },
