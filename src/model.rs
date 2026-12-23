@@ -171,7 +171,22 @@ pub fn builtin_types() -> Vec<EntityType> {
             "SOC",
             "Profile URL on a social platform",
         ),
-        t("Image", "Image", PER, [100, 160, 140], "IMG", "Image URL"),
+        t(
+            "Image",
+            "Image",
+            PER,
+            [100, 160, 140],
+            "IMG",
+            "A picture: image URL or a file from disk",
+        ),
+        t(
+            "Video",
+            "Video",
+            PER,
+            [200, 80, 120],
+            "VID",
+            "A video: link or a file from disk",
+        ),
         t(
             "Organization",
             "Organization",

@@ -6,7 +6,7 @@ Have an idea that isn't here? Open a [feature request](https://github.com/dipans
 
 ## Next up (v0.2)
 
-- **Rich media on entities.** Attach pictures, videos, documents and links to any entity, show a person's photo right on the graph, and turn media into linked entities. ([#15](https://github.com/dipanshwave/mThreads/issues/15))
+- **Video thumbnails** for video file entities (e.g. a frame grabbed with ffmpeg when it is installed)
 - **More free data sources**
   - urlscan.io: Domain → scanned URLs *(good first issue)* ([#9](https://github.com/dipanshwave/mThreads/issues/9))
   - abuse.ch URLhaus: Domain/URL → malware URLs *(good first issue)* ([#10](https://github.com/dipanshwave/mThreads/issues/10))
@@ -21,7 +21,6 @@ Have an idea that isn't here? Open a [feature request](https://github.com/dipans
 
 - **Timeline view.** Lay out entities that carry dates (certificates, commits, WHOIS events, posts) along a time axis. ([#18](https://github.com/dipanshwave/mThreads/issues/18))
 - **STIX 2.1 import/export** to exchange data with threat-intel platforms ([#19](https://github.com/dipanshwave/mThreads/issues/19))
-- **Vector icons** for entity types instead of text glyphs ([#20](https://github.com/dipanshwave/mThreads/issues/20))
 - **macOS builds** in CI and releases ([#16](https://github.com/dipanshwave/mThreads/issues/16))
 - **Packages:** Flatpak, AUR, Scoop, winget, Homebrew ([#17](https://github.com/dipanshwave/mThreads/issues/17))
 - **Plugin transforms over HTTP**, so a transform server can be shared by a team
@@ -30,4 +29,7 @@ Have an idea that isn't here? Open a [feature request](https://github.com/dipans
 
 ## Done
 
-See [CHANGELOG.md](CHANGELOG.md).
+- **Rich media on entities**: real documents, images and videos as linked entities, person photos on the graph ([#15](https://github.com/dipanshwave/mThreads/issues/15))
+- **Vector icons** for entity types ([#20](https://github.com/dipanshwave/mThreads/issues/20))
+
+See [CHANGELOG.md](CHANGELOG.md) for everything else.

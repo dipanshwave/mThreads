@@ -54,6 +54,10 @@ pub fn from_maltego(t: &str) -> String {
     if t.starts_with("maltego.affiliation.") {
         return "SocialProfile".into();
     }
+    // our own types are exported as `mthreads.<Type>`: drop the prefix on the way back
+    if let Some(ours) = t.strip_prefix("mthreads.") {
+        return ours.to_string();
+    }
     t.to_string()
 }
 
@@ -748,6 +752,8 @@ mod tests {
         assert_eq!(from_maltego("maltego.affiliation.Twitter"), "SocialProfile");
         assert_eq!(to_maltego("Domain").0, "maltego.Domain");
         assert_eq!(to_maltego("Vehicle").0, "mthreads.Vehicle");
+        assert_eq!(from_maltego("mthreads.Vehicle"), "Vehicle");
+        assert_eq!(from_maltego(&to_maltego("Video").0), "Video");
         assert_eq!(to_maltego("acme.Vehicle").0, "acme.Vehicle");
     }
 

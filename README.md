@@ -80,8 +80,8 @@ On Windows, either the MSVC toolchain (Visual Studio Build Tools) or `x86_64-pc-
 ## Quick start
 
 1. Download and start mThreads (see [Install](#install)).
-2. Drag a **Domain** from the palette on the left onto the graph. Double-click it and type a value, e.g. `example.com`, in the Details panel.
-3. Right-click it → **Run machine → Footprint L1 (fast)**, or pick single transforms from the **Run** tab.
+2. Click **New entity ▾** on the ribbon and pick **Domain** (or drag one from the palette on the left). Type a value, e.g. `example.com`, in the Details panel.
+3. Right-click it → **Run machine → Footprint L1 (fast)**, or use **Transforms → Run transform** on the ribbon.
 4. Click any entity to see its properties, links and notes. Save your investigation as `.mthx`.
 
 Prefer the terminal?
@@ -96,7 +96,10 @@ mthreads --machine "Footprint L1 (fast)" Domain example.com recon.mthx
 | Area | What you get |
 |---|---|
 | **Graph** | Pan and zoom canvas. Drag entities, box-select, Shift+drag to draw links, directed arrows with labels, dashed manual links, bookmarks (5 colours), pinning, weights, notes, file attachments, undo/redo |
-| **Entities** | 26 built-in types (Domain, DNS Name, MX/NS, IPv4/IPv6, Netblock, AS, URL, Website, Port, Technology, Person, Alias, Email, Phone, Social Profile, Image, Organization, Location, CVE, Hash, Crypto Wallet, Phrase, Document, Hashtag), plus your own custom types |
+| **Entities** | 27 built-in types (Domain, DNS Name, MX/NS, IPv4/IPv6, Netblock, AS, URL, Website, Port, Technology, Person, Alias, Email, Phone, Social Profile, Image, Video, Organization, Location, CVE, Hash, Crypto Wallet, Phrase, Document, Hashtag), each with its own icon, plus your own custom types |
+| **Files & photos** | Add real documents, images and videos (button, right-click, or drag onto an entity). They become linked entities with path, size, date and SHA-256. A person's photo shows on the graph, images show thumbnails, documents get a PDF/DOCX/… badge |
+| **Social media** | Link a person to LinkedIn, Instagram, Facebook, X, TikTok, YouTube, GitHub, Reddit, Telegram, WhatsApp, Snapchat, Threads, Bluesky and more: type a username or paste a link. Profiles get a platform badge and open in your browser |
+| **Look** | Ribbon toolbar, Dark / Light / Hacker themes, icon or circle entities |
 | **Transforms** | 70 built-in transforms in 10 categories (see below), plus **local transforms**: your own scripts in any language |
 | **Machines** | 9 built-in transform chains (Footprint L1/L2/L3, Company Stalker, Email Investigation, Username Hunt, Website/IP Intelligence, Person Recon), plus an editor for your own |
 | **Views** | Graph view, Entity list (sortable table), bubble views (size by links / incoming / outgoing / weight), **collections** (groups similar entities into one node), show/hide by type |
@@ -107,7 +110,7 @@ mthreads --machine "Footprint L1 (fast)" Domain example.com recon.mthx
 ### Transform categories
 DNS (A/AAAA, MX, NS, CNAME, TXT, SPF, DMARC, SOA, reverse DNS, common-subdomain brute force, certificate transparency) · Convert · Website (title/server, headers, emails, phones, links, linked domains, social profiles, technology fingerprints, analytics/ad tracking IDs, robots.txt, security.txt, Wayback Machine) · Network (RDAP netblock and owner, BGP routing, AS holder and prefixes, netblock → IPs, geolocation, ipinfo, Shodan InternetDB ports/CVEs) · WHOIS (RDAP) · Threat Intel (VirusTotal ×5, Shodan, CVE details, hash identification) · Identity (Gravatar, username checks on 17 sites, GitHub profile and commit emails, name → username/email permutations, phone parsing, organization → domains) · Location (geocoding, map links) · Search (DuckDuckGo, Wikipedia) · Extraction (pull emails/phones/URLs/IPs/domains/hashes/wallets out of any entity's properties).
 
-Most transforms need **no API key**. Optional keys (Settings → API keys): VirusTotal, Shodan, ipinfo.io, GitHub.
+Most transforms need **no API key**. Optional keys (Settings tab → Settings & keys): VirusTotal, Shodan, ipinfo.io, GitHub.
 
 ## File formats
 
@@ -122,7 +125,7 @@ Most transforms need **no API key**. Optional keys (Settings → API keys): Viru
 | Reports | – | ✅ `.pdf`, `.html` |
 | Images | – | ✅ `.png`, `.jpg`, `.bmp`, `.svg` |
 
-You can also drag files from Explorer or your file manager onto the window. **Settings → Open .mthx / .madhu files with mThreads** registers the file types so double-clicking a graph opens it.
+You can also drag files from Explorer or your file manager onto the window: graphs and tables open, while documents, images and videos become file entities (dropped on an entity, they are linked to it). Graph files store each file's path, not the file itself: to share an investigation, put the files in the same folder as the `.mthx` and mThreads will find them there. **Settings tab → File types** registers the file types so double-clicking a graph opens it.
 
 > Maltego's formats are not publicly documented. Import is tolerant: it reads every entity, property, position and link it can find. `.mtgx`/`.mtgl` export follows the structure Maltego graphs are known to use, but it has not been tested against every Maltego version.
 

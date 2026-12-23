@@ -5,7 +5,12 @@ mThreads is a single Rust binary: an [egui](https://github.com/emilk/egui) deskt
 ```
 src/
 ├── main.rs            entry point: CLI flags (--list, --run, --convert, --machine, --table) or start the GUI
-├── app.rs             the whole GUI: menus, canvas, panels, dialogs, import/export dispatch
+├── app.rs             the whole GUI: ribbon, canvas, panels, dialogs, import/export dispatch
+├── app/ribbon.rs      ribbon toolbar widgets (tabs, groups, buttons, drop-downs) and their line icons
+├── app/icons.rs       vector pictograms for entity types, drawn with egui shapes
+├── app/theme.rs       Dark, Light and Hacker themes; canvas colours
+├── app/media.rs       real files on entities: kinds, size/date/SHA-256, path lookup, background thumbnails
+├── app/social.rs      social media platforms, profile-link parsing and badges
 ├── app/demo.rs        scripted demo for recording docs/demo.gif (--record-demo)
 ├── model.rs           Graph, Entity, Link, EntityType + the built-in entity types
 ├── extract.rs         regex extractors, entity-type detection, registrable-domain logic
