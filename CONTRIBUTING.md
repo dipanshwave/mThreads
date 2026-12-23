@@ -60,7 +60,7 @@ cargo run --release -- --record-demo target/demo-frames   # plays a scripted dem
 python3 tools/make_gif.py target/demo-frames docs/demo.gif # needs Pillow
 ```
 
-The script lives in `src/app/demo.rs`. It always uses default settings, so your API keys and theme never appear in the recording.
+The script lives in `src/app/demo.rs`. It always uses default settings in the Light theme, so your API keys and theme never appear in the recording (set `MTHREADS_DEMO_THEME=dark` or `hacker` to record another theme). The person in the demo is made up and their photo is a generated cartoon avatar. `docs/screenshots/` holds stills taken from the same recording.
 
 ## Guides
 

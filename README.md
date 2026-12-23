@@ -6,7 +6,8 @@
 
 <p align="center">
   <b>Free, open-source OSINT link analysis: pull on one thread, see the whole web.</b><br>
-  Drop a domain, email, username or IP on a graph, run transforms against public sources, and watch the connections appear.
+  Drop a domain, email, username or IP on a graph, run transforms against public sources, and watch the connections appear.<br>
+  Add the people behind them too: photos, documents and social media profiles, all on one graph.
 </p>
 
 <p align="center">
@@ -22,25 +23,42 @@
   <a href="#install">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#features">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
   <a href="#file-formats">File formats</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
   <a href="#contributing">Contributing</a>
 </p>
 
 <p align="center">
-  <img src="docs/demo.gif" alt="mThreads running the Footprint L1 machine on python.org: one domain grows into a graph of 53 entities" width="900">
+  <img src="docs/demo.gif" alt="mThreads demo: the Footprint L1 machine grows python.org into a graph of 53 entities, then a person gets a photo, a CV and LinkedIn, GitHub and X profiles, shown in the Light, Hacker and Dark themes" width="900">
 </p>
+
+<p align="center"><sub>The person in the demo is made up, and their photo is a generated cartoon avatar.</sub></p>
 
 ## Why mThreads?
 
 - **Free and open source.** No account, no licence key, no transform credits. Fork it and make it yours.
 - **Local-first.** Your graphs stay on your machine. The only network traffic is the lookups *you* run, and there is no telemetry.
+- **People, not just infrastructure.** Attach real documents, photos and videos to anyone in the graph (each file is fingerprinted with SHA-256), show a person's photo on the graph, and link their LinkedIn, Instagram, Facebook, X, TikTok, GitHub and other profiles in two clicks.
 - **Works out of the box.** 70 transforms and 9 machines, most needing **no API key**: DNS, certificate transparency, WHOIS/RDAP, BGP, geolocation, website scraping, usernames, GitHub, CVEs and more.
 - **Plays well with others.** Opens Maltego `.mtgx`/`.mtgl`/`.mtz` files, imports and exports GraphML (Gephi, yEd, Cytoscape), CSV and Excel, and writes PDF/HTML reports.
 - **Fast and small.** A single native binary written in Rust, with no Java and no Electron. It runs on **Windows and Linux** (X11 and Wayland).
+- **Looks the way you like.** A ribbon toolbar, an icon for every entity type, and three themes: Light, Dark and Hacker.
 - **Scriptable.** Add your own transforms in any language, or run machines headlessly from the command line.
 
 > ⭐ **If mThreads is useful to you, a star helps other investigators find it.**
+
+## Screenshots
+
+| Light | Dark | Hacker |
+|---|---|---|
+| <img src="docs/screenshots/light.png" alt="Light theme: a person with a photo, a CV and three social profiles" width="300"> | <img src="docs/screenshots/dark.png" alt="Dark theme" width="300"> | <img src="docs/screenshots/hacker.png" alt="Hacker theme: black and green with monospace text" width="300"> |
+
+<p align="center">
+  <img src="docs/screenshots/overview.png" alt="The whole investigation: a domain footprint with 53 entities next to a person and their profiles" width="900">
+</p>
+
+Switch themes under **View → Appearance** (or the Settings tab). **Icons / Circles** next to it changes how entities are drawn.
 
 ## Install
 
@@ -83,6 +101,11 @@ On Windows, either the MSVC toolchain (Visual Studio Build Tools) or `x86_64-pc-
 2. Click **New entity ▾** on the ribbon and pick **Domain** (or drag one from the palette on the left). Type a value, e.g. `example.com`, in the Details panel.
 3. Right-click it → **Run machine → Footprint L1 (fast)**, or use **Transforms → Run transform** on the ribbon.
 4. Click any entity to see its properties, links and notes. Save your investigation as `.mthx`.
+
+**Investigating a person?** Add a **Person** with **New entity**, keep it selected, then:
+
+- **Add files** (or drag files onto them): documents, images and videos become linked entities. Their first picture becomes their photo on the graph.
+- **Social media**: pick LinkedIn, Instagram, Facebook, X, TikTok, YouTube, GitHub… and type a username or paste a profile link.
 
 Prefer the terminal?
 
@@ -184,7 +207,7 @@ cargo fmt --all && cargo clippy --all-targets -- -D warnings && cargo test
 
 ## Responsible use
 
-mThreads only queries public sources and the services you configure. Follow each service's terms and rate limits, follow the law where you are, and only investigate targets you are authorised to investigate.
+mThreads only queries public sources and the services you configure. Follow each service's terms and rate limits, follow the law where you are, and only investigate targets you are authorised to investigate. When an investigation involves real people (photos, documents, social media profiles), respect their privacy and data-protection law such as the GDPR, and keep graphs that hold personal data secure.
 
 ## License
 

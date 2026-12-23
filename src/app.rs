@@ -253,14 +253,15 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, demo_dir: Option<PathBuf>) -> Self {
         // the README demo always records with default settings (no personal keys or theme)
         let settings = if demo_dir.is_some() {
-            // MTHREADS_DEMO_THEME=light|hacker records the demo in another theme
-            let mut s = Settings::default();
-            match std::env::var("MTHREADS_DEMO_THEME").as_deref() {
-                Ok("light") => s.theme = theme::Theme::Light,
-                Ok("hacker") => s.theme = theme::Theme::Hacker,
-                _ => {}
+            // the demo records in the Light theme; MTHREADS_DEMO_THEME=dark|hacker picks another
+            Settings {
+                theme: match std::env::var("MTHREADS_DEMO_THEME").as_deref() {
+                    Ok("dark") => theme::Theme::Dark,
+                    Ok("hacker") => theme::Theme::Hacker,
+                    _ => theme::Theme::Light,
+                },
+                ..Settings::default()
             }
-            s
         } else {
             Settings::load()
         };
@@ -631,14 +632,21 @@ impl App {
             .and_then(|i| self.graph.entities.get(i))
             .map(|e| Pos2::new(e.pos[0], e.pos[1]))
             .unwrap_or_else(|| self.view_center_world());
-        // fan new profiles out above the person, one step further round each time
-        let existing = self
+        // fan profiles out above the person: straight up, then right, left, further right…
+        let k = self
             .graph
             .links
             .values()
             .filter(|l| link_to.first() == Some(&l.from))
-            .count() as f32;
-        let a = -std::f32::consts::FRAC_PI_2 + (existing * 0.62).sin() * 1.3;
+            .filter(|l| {
+                self.graph
+                    .entities
+                    .get(&l.to)
+                    .is_some_and(|e| e.etype == "SocialProfile")
+            })
+            .count();
+        let side = if k % 2 == 1 { 1.0 } else { -1.0 };
+        let a = -std::f32::consts::FRAC_PI_2 + side * k.div_ceil(2) as f32 * 0.55;
         let pos = if link_to.is_empty() {
             anchor
         } else {
@@ -747,7 +755,6 @@ impl App {
             ui.label(RichText::new(note).small().weak());
         }
         let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let mut added = false;
         ui.horizontal(|ui| {
             let go = ui
                 .add_enabled(preview.is_some(), egui::Button::new("Add profile"))
@@ -756,7 +763,6 @@ impl App {
                 if let Some(p) = social::parse(&self.social_input, plat) {
                     self.add_social(p);
                     self.social_input.clear();
-                    added = true;
                 }
             }
             if let Some(p) = preview.as_ref().filter(|p| !p.url.is_empty()) {
@@ -769,9 +775,6 @@ impl App {
                 }
             }
         });
-        if added {
-            resp.request_focus();
-        }
         // stay open so several profiles can be added in a row
         false
     }
@@ -2093,8 +2096,27 @@ impl App {
             } else {
                 None
             };
+            // social profiles are labelled "@username" instead of the full link
+            let short_label = brand.and_then(|_| {
+                n.members
+                    .first()
+                    .and_then(|m| self.graph.entities.get(m))
+                    .and_then(|e| e.props.get("username"))
+                    .filter(|u| !u.is_empty())
+                    .map(|u| format!("@{u}"))
+            });
             let (col, glyph, icon_type) = match brand {
-                Some(b) => (social::color(b), b.short.to_string(), "social-badge"),
+                Some(b) => {
+                    // near-black platform colours (X, Threads, Medium) would vanish on dark themes
+                    let c = social::color(b);
+                    let dark_brand = (c.r() as u16 + c.g() as u16 + c.b() as u16) < 150;
+                    let c = if dark_brand && ui_theme.is_dark() {
+                        Color32::from_gray(85)
+                    } else {
+                        c
+                    };
+                    (c, b.short.to_string(), "social-badge")
+                }
                 None => (col, glyph, n.etype.as_str()),
             };
             let sel = n.members.iter().any(|m| self.selected.contains(m));
@@ -2338,10 +2360,11 @@ impl App {
             }
             if self.show_labels && (zoom > 0.3 || sel || is_hover) && (!faded || zoom > 0.7) {
                 let fs = (11.0 * zoom.sqrt()).clamp(9.5, 15.0);
+                let label = short_label.as_ref().unwrap_or(&n.label);
                 let text = if sel || is_hover {
-                    n.label.clone()
+                    label.clone()
                 } else {
-                    truncate(&n.label, 28)
+                    truncate(label, 28)
                 };
                 // plain text label under the node (no background box)
                 painter.text(
