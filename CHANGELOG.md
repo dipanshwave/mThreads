@@ -21,6 +21,8 @@ All notable changes to mThreads are documented here. The format follows [Keep a 
 - Property values in the Details panel were squeezed to a few characters.
 - Types exported to Maltego files as `mthreads.<Type>` (custom types, Video) came back with the prefix when re-imported.
 
+## [0.1.1] - 2026-12-23
+
 ### Changed
 
 - New look: a custom dark/light theme with an accent colour, rounded widgets, and refined spacing and type sizes.
@@ -43,5 +45,6 @@ First public release.
 - Command line: `--list`, `--run`, `--machine`, `--convert`, `--table`.
 - Windows and Linux (X11/Wayland) builds, with file associations on both.
 
-[Unreleased]: https://github.com/dipanshwave/mThreads/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/dipanshwave/mThreads/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/dipanshwave/mThreads/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/dipanshwave/mThreads/releases/tag/v0.1.0
