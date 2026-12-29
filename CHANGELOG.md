@@ -4,6 +4,8 @@ All notable changes to mThreads are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
 ### Added
 
 - **Ribbon toolbar** with tabs (Investigate, View, Layout, Transforms, Import | Export, Settings) and grouped icon buttons; only File stays a menu.
@@ -48,6 +50,7 @@ First public release.
 - Command line: `--list`, `--run`, `--machine`, `--convert`, `--table`.
 - Windows and Linux (X11/Wayland) builds, with file associations on both.
 
-[Unreleased]: https://github.com/dipanshwave/mThreads/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/dipanshwave/mThreads/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/dipanshwave/mThreads/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/dipanshwave/mThreads/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/dipanshwave/mThreads/releases/tag/v0.1.0
