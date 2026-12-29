@@ -1904,7 +1904,7 @@ impl App {
                     }
                 }
                 Drag::Link(from) => {
-                    if let Some(h) = pointer.and_then(&hit) {
+                    if let Some(h) = pointer.and_then(hit) {
                         if nodes[h].group.is_none() && nodes[h].members[0] != from {
                             self.snapshot();
                             self.graph.add_link(from, nodes[h].members[0], "", true);
@@ -1944,7 +1944,7 @@ impl App {
             }
         }
         if resp.double_clicked() {
-            if let Some(h) = resp.interact_pointer_pos().and_then(&hit) {
+            if let Some(h) = resp.interact_pointer_pos().and_then(hit) {
                 if let Some(k) = &nodes[h].group {
                     self.expanded.insert(k.clone());
                 } else {
@@ -1969,7 +1969,7 @@ impl App {
 
         // ---- focus: the hovered node (or a small selection) and its neighbours stand out ----
         let hovered: Option<usize> = if matches!(self.drag, Drag::None) {
-            pointer.filter(|p| rect.contains(*p)).and_then(&hit)
+            pointer.filter(|p| rect.contains(*p)).and_then(hit)
         } else {
             None
         };
