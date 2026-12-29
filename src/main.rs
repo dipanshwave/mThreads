@@ -9,9 +9,11 @@ mod layout;
 mod machines;
 mod model;
 mod settings;
+mod startup;
 mod transforms;
 
 use eframe::egui;
+use std::process::ExitCode;
 
 /// Headless mode: `mthreads --run <transform-id> <EntityType> <value>` prints results;
 /// `mthreads --list` lists transforms.
@@ -304,13 +306,13 @@ fn app_icon() -> egui::IconData {
     }
 }
 
-fn main() -> eframe::Result<()> {
+fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(|a| a.starts_with("--")).unwrap_or(false) {
         attach_console();
     }
     if cli(&args) {
-        return Ok(());
+        return ExitCode::SUCCESS;
     }
     // `--record-demo <dir>`: play the scripted demo and save frames (see src/app/demo.rs)
     let demo_dir = match (args.get(1).map(|a| a.as_str()), args.get(2)) {
@@ -318,7 +320,7 @@ fn main() -> eframe::Result<()> {
             let d = std::path::PathBuf::from(d);
             if let Err(e) = std::fs::create_dir_all(&d) {
                 eprintln!("cannot create {}: {e}", d.display());
-                return Ok(());
+                return ExitCode::SUCCESS;
             }
             Some(d)
         }
@@ -337,9 +339,5 @@ fn main() -> eframe::Result<()> {
             .with_icon(app_icon()),
         ..Default::default()
     };
-    eframe::run_native(
-        "mThreads",
-        options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, demo_dir)))),
-    )
+    startup::run(options, demo_dir)
 }

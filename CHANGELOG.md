@@ -17,6 +17,9 @@ All notable changes to mThreads are documented here. The format follows [Keep a 
 
 ### Fixed
 
+- **Windows: the app could close at launch without any message** when OpenGL was missing (virtual machines, remote desktop, old or basic graphics drivers). It now falls back to DirectX 12, and then to drawing on the CPU, which needs no graphics driver.
+- A failed start now shows an error window, and every start is recorded in `mthreads.log` next to the settings file. Crashes are logged there too.
+- Windows release builds no longer need the Visual C++ runtime to be installed.
 - Mistyped or incomplete command-line options (e.g. `--convert` without files) printed nothing and opened the GUI; they now print usage.
 - Property values in the Details panel were squeezed to a few characters.
 - Types exported to Maltego files as `mthreads.<Type>` (custom types, Video) came back with the prefix when re-imported.
