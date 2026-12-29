@@ -4,7 +4,7 @@ This is where mThreads is heading. Every item has (or will have) an issue. Comme
 
 Have an idea that isn't here? Open a [feature request](https://github.com/dipanshwave/mThreads/issues/new/choose) or start a [discussion](https://github.com/dipanshwave/mThreads/discussions).
 
-## Next up (v0.2)
+## Next up (v0.3)
 
 - **Video thumbnails** for video file entities (e.g. a frame grabbed with ffmpeg when it is installed)
 - **More free data sources**
