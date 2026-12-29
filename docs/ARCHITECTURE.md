@@ -5,6 +5,7 @@ mThreads is a single Rust binary: an [egui](https://github.com/emilk/egui) deskt
 ```
 src/
 ├── main.rs            entry point: CLI flags (--list, --run, --convert, --machine, --table) or start the GUI
+├── startup.rs         opens the window: graphics fallback (OpenGL, DirectX, CPU), log file, error window
 ├── app.rs             the whole GUI: ribbon, canvas, panels, dialogs, import/export dispatch
 ├── app/ribbon.rs      ribbon toolbar widgets (tabs, groups, buttons, drop-downs) and their line icons
 ├── app/icons.rs       vector pictograms for entity types, drawn with egui shapes

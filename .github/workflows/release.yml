@@ -22,7 +22,11 @@ jobs:
             os: ubuntu-22.04 # older glibc = runs on more distros
           - name: windows-x86_64
             os: windows-latest
+            # build the Visual C++ runtime in, so it runs on a clean Windows install
+            rustflags: -C target-feature=+crt-static
     runs-on: ${{ matrix.os }}
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
     steps:
       - uses: actions/checkout@v7
       - name: Install Linux GUI dependencies
@@ -34,6 +38,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked
+      - name: Check that it starts (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/windows/smoke-test.ps1 target/release/mthreads.exe
 
       - name: Package (Linux)
         if: runner.os == 'Linux'

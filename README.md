@@ -66,7 +66,7 @@ Switch themes under **View → Appearance** (or the Settings tab). **Icons / Cir
 
 Grab the latest build from the [Releases page](https://github.com/dipanshwave/mThreads/releases).
 
-**Windows:** unzip `mthreads-…-windows-x86_64.zip` and run `mthreads.exe`.
+**Windows 10 or 11 (64-bit):** unzip `mthreads-…-windows-x86_64.zip` and run `mthreads.exe`. There is nothing else to install. The app isn't code-signed yet, so Windows may show "Windows protected your PC": click **More info → Run anyway**.
 
 **Linux:**
 
@@ -175,6 +175,12 @@ See [docs/ADDING_A_TRANSFORM.md](docs/ADDING_A_TRANSFORM.md#no-rust-local-transf
 ## Settings
 
 Settings and API keys are stored in `%APPDATA%\MThreads\settings.json` (Windows) or `~/.config/mthreads/settings.json` (Linux). They are never written into graph files or exports.
+
+## If it doesn't start
+
+mThreads shows an error window and writes `mthreads.log` to the same folder as the settings file. Please attach that log when you [open an issue](https://github.com/dipanshwave/mThreads/issues).
+
+On Windows it uses OpenGL, and switches to DirectX 12 or CPU drawing by itself if that fails. To choose one yourself, set the environment variable `MTHREADS_RENDERER` to `opengl`, `directx` or `software`.
 
 ## Roadmap
 
