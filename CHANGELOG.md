@@ -4,6 +4,12 @@ All notable changes to mThreads are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-31
+
+### Fixed
+
+- **Linux: the app closed when you clicked Open** (or Save, Export, Attach files, Choose photo and every other button that shows a file dialog), with the error "there is no reactor running". ([#28](https://github.com/dipanshwave/mThreads/issues/28))
+
 ## [0.2.0] - 2026-12-29
 
 ### Added
@@ -50,7 +56,8 @@ First public release.
 - Command line: `--list`, `--run`, `--machine`, `--convert`, `--table`.
 - Windows and Linux (X11/Wayland) builds, with file associations on both.
 
-[Unreleased]: https://github.com/dipanshwave/mThreads/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/dipanshwave/mThreads/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/dipanshwave/mThreads/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/dipanshwave/mThreads/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/dipanshwave/mThreads/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/dipanshwave/mThreads/releases/tag/v0.1.0
