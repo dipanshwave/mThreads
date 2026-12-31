@@ -38,6 +38,10 @@ wgpu = { version = "24", default-features = false, features = ["dx12"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls", "charset", "http2"] }
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
 
+# Linux/BSD: the portal file dialogs need a Tokio runtime (see enter_dialog_runtime in src/startup.rs).
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
 [profile.dev]
 opt-level = 1
 

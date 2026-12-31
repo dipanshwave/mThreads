@@ -239,9 +239,34 @@ fn relaunch(r: Renderer) -> std::io::Result<()> {
         .map(|_| ())
 }
 
+/// On Linux the file dialogs talk to the desktop portal over D-Bus (rfd -> ashpd -> zbus), and
+/// ashpd always builds zbus for Tokio, so a Tokio runtime must be current on the thread that
+/// opens a dialog, or it panics (#28). One small runtime, entered for the life of the UI thread,
+/// covers every dialog. rfd blocks that thread while a dialog is open, so the runtime needs a
+/// worker thread of its own to keep D-Bus going.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn enter_dialog_runtime() -> Option<tokio::runtime::EnterGuard<'static>> {
+    static RUNTIME: std::sync::OnceLock<Option<tokio::runtime::Runtime>> =
+        std::sync::OnceLock::new();
+    RUNTIME
+        .get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .thread_name("file-dialogs")
+                .enable_all()
+                .build()
+                .map_err(|e| log(&format!("no runtime for file dialogs: {e}")))
+                .ok()
+        })
+        .as_ref()
+        .map(|rt| rt.enter())
+}
+
 /// Open the main window and run until it is closed.
 pub fn run(mut options: eframe::NativeOptions, demo_dir: Option<PathBuf>) -> ExitCode {
     log_panics();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _dialogs = enter_dialog_runtime();
     let renderer = std::env::var(ENV_RENDERER)
         .ok()
         .and_then(|v| Renderer::parse(&v))
@@ -380,6 +405,7 @@ mod tests {
         }
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
+            let _dialogs = enter_dialog_runtime();
             let picked = rfd::FileDialog::new().pick_file();
             let _ = tx.send(picked);
         });
