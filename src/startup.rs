@@ -370,6 +370,27 @@ mod tests {
         assert_eq!(order, Renderer::ALL);
     }
 
+    /// Opening a file dialog on Linux must not panic (#28). It runs only in CI, where there is
+    /// no desktop portal: there the dialog returns at once, while on a desktop it would open.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn file_dialog_does_not_panic() {
+        if std::env::var_os("CI").is_none() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let picked = rfd::FileDialog::new().pick_file();
+            let _ = tx.send(picked);
+        });
+        match rx.recv_timeout(std::time::Duration::from_secs(30)) {
+            Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                panic!("the file dialog panicked (see the thread's message above)")
+            }
+        }
+    }
+
     #[cfg(not(windows))]
     #[test]
     fn only_opengl_elsewhere() {
