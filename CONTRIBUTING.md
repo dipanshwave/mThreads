@@ -57,7 +57,8 @@ cargo test
 
 ```sh
 cargo run --release -- --record-demo target/demo-frames   # plays a scripted demo (needs internet)
-python3 tools/make_gif.py target/demo-frames docs/demo.gif # needs Pillow
+ffmpeg -framerate 10 -pattern_type glob -i 'target/demo-frames/frame_*.png' \
+  -vf "scale=960:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" docs/demo.gif
 ```
 
 The script lives in `src/app/demo.rs`. It always uses default settings in the Light theme, so your API keys and theme never appear in the recording (set `MTHREADS_DEMO_THEME=dark` or `hacker` to record another theme). The person in the demo is made up and their photo is a generated cartoon avatar. `docs/screenshots/` holds stills taken from the same recording.
