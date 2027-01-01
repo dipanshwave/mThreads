@@ -252,6 +252,7 @@ fn browser_url(e: &Entity) -> String {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, demo_dir: Option<PathBuf>) -> Self {
         // the README demo always records with default settings (no personal keys or theme)
+        let mut settings_warning = None;
         let settings = if demo_dir.is_some() {
             // the demo records in the Light theme; MTHREADS_DEMO_THEME=dark|hacker picks another
             Settings {
@@ -260,10 +261,13 @@ impl App {
                     Ok("hacker") => theme::Theme::Hacker,
                     _ => theme::Theme::Light,
                 },
+                read_only: true,
                 ..Settings::default()
             }
         } else {
-            Settings::load()
+            let (s, w) = Settings::load_checked();
+            settings_warning = w;
+            s
         };
         theme::apply(&cc.egui_ctx, settings.theme);
         let mut app = App {
@@ -338,6 +342,9 @@ impl App {
         ));
         if let Some(p) = std::env::args().nth(1).filter(|a| !a.starts_with("--")) {
             app.open_path(PathBuf::from(p));
+        }
+        if let Some(w) = settings_warning {
+            app.push_log(w);
         }
         app
     }
