@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -58,6 +58,18 @@ jobs:
       - run: cargo build --release --locked
       - shell: pwsh
         run: ./packaging/windows/smoke-test.ps1 target/release/mthreads.exe
+
+  # The app bundle that is released, opened on an Apple Silicon Mac.
+  macos-app:
+    name: macOS app starts
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+      - run: ./packaging/macos/make-app.sh target/release/mthreads "$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" out
+      - run: ./packaging/macos/smoke-test.sh out/mThreads.app
 
   msrv:
     name: minimum Rust version
