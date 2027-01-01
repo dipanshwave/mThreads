@@ -4,13 +4,17 @@ All notable changes to mThreads are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.5] - 2027-01-02
+
 ### Added
 
-- **macOS version for Apple Silicon Macs** (M1 or newer, macOS 11 or later): a `mThreads.app` download, built, tested and opened on an Apple Silicon Mac in CI before every release. Settings are kept in `~/Library/Application Support/mThreads`, keyboard shortcuts use ⌘, and "Show in folder" reveals the file in Finder. The app isn't notarized yet, so macOS asks you to allow it once (see the README). ([#16](https://github.com/dipanshwave/mThreads/issues/16))
+- **macOS version for Apple Silicon Macs** (M1 or newer, macOS 11 or later): a `mThreads.app` download, built, tested and opened on an Apple Silicon Mac in CI before every release. Settings are kept in `~/Library/Application Support/mThreads`, keyboard shortcuts use ⌘, and "Show in folder" reveals the file in Finder. The app isn't notarized yet, so macOS asks you to allow it once (see the README). This is the first Mac release and it has only been tested automatically, so [feedback](https://github.com/dipanshwave/mThreads/issues) is very welcome. ([#16](https://github.com/dipanshwave/mThreads/issues/16))
 
 ### Fixed
 
 - Scroll bars were drawn on top of list contents and covered the **+** buttons in the entity palette. They now have their own space (the ribbon's stays hidden until you hover it).
+- PDF reports keep accented letters and symbols such as € and curly quotes: "Société Générale" used to come out as "Soci?t? G?n?rale". Thanks to [@Tlilixmed](https://github.com/Tlilixmed). ([#33](https://github.com/dipanshwave/mThreads/pull/33))
+- Linux: when a system library is missing, the start error now names it and the package to install, instead of suggesting a graphics driver update. Thanks to [@Tlilixmed](https://github.com/Tlilixmed). ([#32](https://github.com/dipanshwave/mThreads/pull/32))
 
 ## [0.2.1] - 2026-12-31
 
@@ -64,7 +68,8 @@ First public release.
 - Command line: `--list`, `--run`, `--machine`, `--convert`, `--table`.
 - Windows and Linux (X11/Wayland) builds, with file associations on both.
 
-[Unreleased]: https://github.com/dipanshwave/mThreads/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/dipanshwave/mThreads/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/dipanshwave/mThreads/compare/v0.2.1...v0.2.5
 [0.2.1]: https://github.com/dipanshwave/mThreads/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/dipanshwave/mThreads/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/dipanshwave/mThreads/compare/v0.1.0...v0.1.1
