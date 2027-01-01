@@ -2984,6 +2984,8 @@ impl App {
                     .corner_radius(6)
                     .inner_margin(egui::Margin::symmetric(6, 4))
                     .show(ui, |ui| {
+                        // the ribbon only scrolls on narrow windows: keep its bar hidden until hovered
+                        ui.spacing_mut().scroll = egui::style::ScrollStyle::floating();
                         egui::ScrollArea::horizontal()
                             .id_salt("ribbon_scroll")
                             .show(ui, |ui| {

@@ -4,6 +4,10 @@ All notable changes to mThreads are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- Scroll bars were drawn on top of list contents and covered the **+** buttons in the entity palette. They now have their own space (the ribbon's stays hidden until you hover it).
+
 ## [0.2.1] - 2026-12-31
 
 ### Fixed
