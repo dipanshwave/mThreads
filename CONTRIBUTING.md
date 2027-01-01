@@ -38,7 +38,7 @@ Thanks for helping. mThreads is a community project. New transforms, file-format
 
 ## Before you open a pull request
 
-CI runs these on Linux and Windows. Run them locally first:
+CI runs these on Linux, Windows and macOS. Run them locally first:
 
 ```sh
 cargo fmt --all

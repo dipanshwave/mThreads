@@ -166,7 +166,18 @@ fn show_error(text: &str) {
     }
 }
 
-#[cfg(not(windows))]
+/// A system alert through AppleScript: an app started from Finder has no terminal to print to.
+#[cfg(target_os = "macos")]
+fn show_error(text: &str) {
+    let quoted = text.replace('\\', "\\\\").replace('"', "\\\"");
+    let script = format!("display alert \"mThreads\" message \"{quoted}\" as critical");
+    let _ = std::process::Command::new("osascript")
+        .arg("-e")
+        .arg(script)
+        .status();
+}
+
+#[cfg(all(not(windows), not(target_os = "macos")))]
 fn show_error(_text: &str) {} // already printed to the terminal
 
 fn report(headline: &str, hint: &str, error: &str) {

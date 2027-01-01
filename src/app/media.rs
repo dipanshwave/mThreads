@@ -190,7 +190,11 @@ pub fn show_in_folder(p: &Path) {
             .arg(format!("/select,{}", p.display()))
             .spawn();
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg("-R").arg(p).spawn();
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     {
         if let Some(d) = p.parent() {
             let _ = open::that(d);

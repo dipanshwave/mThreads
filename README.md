@@ -42,7 +42,7 @@
 - **People, not just infrastructure.** Attach real documents, photos and videos to anyone in the graph (each file is fingerprinted with SHA-256), show a person's photo on the graph, and link their LinkedIn, Instagram, Facebook, X, TikTok, GitHub and other profiles in two clicks.
 - **Works out of the box.** 70 transforms and 9 machines, most needing **no API key**: DNS, certificate transparency, WHOIS/RDAP, BGP, geolocation, website scraping, usernames, GitHub, CVEs and more.
 - **Plays well with others.** Opens Maltego `.mtgx`/`.mtgl`/`.mtz` files, imports and exports GraphML (Gephi, yEd, Cytoscape), CSV and Excel, and writes PDF/HTML reports.
-- **Fast and small.** A single native binary written in Rust, with no Java and no Electron. It runs on **Windows and Linux** (X11 and Wayland).
+- **Fast and small.** A single native binary written in Rust, with no Java and no Electron. It runs on **Windows, Linux** (X11 and Wayland) **and macOS** (Apple Silicon).
 - **Looks the way you like.** A ribbon toolbar, an icon for every entity type, and three themes: Light, Dark and Hacker.
 - **Scriptable.** Add your own transforms in any language, or run machines headlessly from the command line.
 
@@ -68,6 +68,8 @@ Grab the latest build from the [Releases page](https://github.com/dipanshwave/mT
 
 **Windows 10 or 11 (64-bit):** unzip `mthreads-…-windows-x86_64.zip` and run `mthreads.exe`. There is nothing else to install. The app isn't code-signed yet, so Windows may show "Windows protected your PC": click **More info → Run anyway**.
 
+**macOS (Apple Silicon: M1 or newer, macOS 11 or later):** unzip `mthreads-…-macos-aarch64.zip` and drag `mThreads.app` into **Applications**. The app isn't notarized by Apple yet, so the first time you open it macOS says it "could not verify" mThreads. Click **Done**, then open **System Settings → Privacy & Security**, scroll down to the message about mThreads and click **Open Anyway**. You only need to do this once. (Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/mThreads.app`.) On an Intel Mac, build from source.
+
 **Linux:**
 
 ```sh
@@ -92,6 +94,8 @@ git clone https://github.com/dipanshwave/mThreads
 cd mThreads
 cargo build --release      # -> target/release/mthreads (mthreads.exe on Windows)
 ```
+
+On macOS, install Apple's command line tools first (`xcode-select --install`). `./packaging/macos/make-app.sh target/release/mthreads 0.0.0 .` wraps the build in `mThreads.app`.
 
 On Windows, either the MSVC toolchain (Visual Studio Build Tools) or `x86_64-pc-windows-gnu` with [WinLibs MinGW-w64](https://winlibs.com/) on PATH works.
 
@@ -174,7 +178,7 @@ See [docs/ADDING_A_TRANSFORM.md](docs/ADDING_A_TRANSFORM.md#no-rust-local-transf
 
 ## Settings
 
-Settings and API keys are stored in `%APPDATA%\MThreads\settings.json` (Windows) or `~/.config/mthreads/settings.json` (Linux). They are never written into graph files or exports.
+Settings and API keys are stored in `%APPDATA%\MThreads\settings.json` (Windows), `~/Library/Application Support/mThreads/settings.json` (macOS) or `~/.config/mthreads/settings.json` (Linux). They are never written into graph files or exports.
 
 ## If it doesn't start
 

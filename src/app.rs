@@ -2443,7 +2443,7 @@ impl App {
                 painter.text(
                     center + vec2(0.0, 24.0 + i as f32 * 22.0),
                     Align2::CENTER_CENTER,
-                    *t,
+                    keys(t),
                     label_font(14.0),
                     fg.gamma_multiply(0.6),
                 );
@@ -2553,7 +2553,7 @@ impl App {
     }
 
     fn select_menu_items(&mut self, ui: &mut egui::Ui) {
-        if ui.button("Select all  (Ctrl+A)").clicked() {
+        if ui.button(keys("Select all  (Ctrl+A)")).clicked() {
             self.selected = self.graph.entities.keys().copied().collect();
             ui.close_menu();
         }
@@ -2799,7 +2799,7 @@ impl App {
             self.open_in_browser();
             ui.close_menu();
         }
-        if ui.button("Copy values  (Ctrl+C)").clicked() {
+        if ui.button(keys("Copy values  (Ctrl+C)")).clicked() {
             self.copy_values();
             ui.close_menu();
         }
@@ -2840,15 +2840,15 @@ impl App {
                     ui.label(RichText::new("mThreads").strong());
                     ui.add_space(6.0);
                     ui.menu_button("File", |ui| {
-                        if ui.button("New graph  (Ctrl+N)").clicked() {
+                        if ui.button(keys("New graph  (Ctrl+N)")).clicked() {
                             self.new_graph();
                             ui.close_menu();
                         }
-                        if ui.button("Open…  (Ctrl+O)").clicked() {
+                        if ui.button(keys("Open…  (Ctrl+O)")).clicked() {
                             ui.close_menu();
                             self.open();
                         }
-                        if ui.button("Save  (Ctrl+S)").clicked() {
+                        if ui.button(keys("Save  (Ctrl+S)")).clicked() {
                             ui.close_menu();
                             self.save();
                         }
@@ -2951,7 +2951,7 @@ impl App {
                     ui.separator();
                     let r = ui.add(
                         egui::TextEdit::singleline(&mut self.search)
-                            .hint_text("Search graph… (Ctrl+F)")
+                            .hint_text(keys("Search graph… (Ctrl+F)"))
                             .desired_width(200.0),
                     );
                     if self.focus_search {
@@ -3005,19 +3005,19 @@ impl App {
             RibbonTab::Investigate => {
                 group(ui, "Graph", |ui| {
                     if big(ui, Ic::New, "New", true, false)
-                        .on_hover_text("New graph (Ctrl+N)")
+                        .on_hover_text(keys("New graph (Ctrl+N)"))
                         .clicked()
                     {
                         self.new_graph();
                     }
                     if big(ui, Ic::Open, "Open", true, false)
-                        .on_hover_text("Open a graph (Ctrl+O)")
+                        .on_hover_text(keys("Open a graph (Ctrl+O)"))
                         .clicked()
                     {
                         self.open();
                     }
                     if big(ui, Ic::Save, "Save", true, false)
-                        .on_hover_text("Save (Ctrl+S)")
+                        .on_hover_text(keys("Save (Ctrl+S)"))
                         .clicked()
                     {
                         self.save();
@@ -3513,11 +3513,13 @@ impl App {
                     {
                         self.win_types = true;
                     }
-                    if big(ui, Ic::Associate, "File types", true, false)
-                        .on_hover_text(
-                            "Open .mthx / .madhu files with mThreads when double-clicked",
-                        )
-                        .clicked()
+                    // not on macOS yet: it needs the app bundle to declare the file types
+                    if !cfg!(target_os = "macos")
+                        && big(ui, Ic::Associate, "File types", true, false)
+                            .on_hover_text(
+                                "Open .mthx / .madhu files with mThreads when double-clicked",
+                            )
+                            .clicked()
                     {
                         self.associate_files();
                     }
@@ -3933,9 +3935,9 @@ impl App {
             }
             ui.label("Nothing selected.");
             ui.add_space(8.0);
-            ui.label(RichText::new(
+            ui.label(RichText::new(keys(
                 "• Click an entity to see and edit its properties.\n• Drag on empty space to box-select; Ctrl+click to add.\n• Shift+drag from one entity to another to draw a link.\n• Right-click for transforms, machines, bookmarks and more.\n• Right/middle-drag pans, scroll wheel zooms.",
-            )
+            ))
             .weak());
             return;
         }
@@ -5352,9 +5354,9 @@ impl App {
             ui.label(format!("Version {} · {} transforms · {} machines", env!("CARGO_PKG_VERSION"), self.reg.len(), self.machines.len()));
             ui.separator();
             ui.strong("Mouse");
-            ui.label("Click: select · Ctrl/Shift+click: add to selection · Drag empty space: box select\nDrag entity: move · Shift+drag entity->entity: create link\nRight/middle drag: pan · Wheel: zoom · Right-click: context menu\nDouble-click collection: expand it");
+            ui.label(keys("Click: select · Ctrl/Shift+click: add to selection · Drag empty space: box select\nDrag entity: move · Shift+drag entity->entity: create link\nRight/middle drag: pan · Wheel: zoom · Right-click: context menu\nDouble-click collection: expand it"));
             ui.strong("Keyboard");
-            ui.label("Ctrl+N new · Ctrl+O open · Ctrl+S save · Ctrl+Z / Ctrl+Y undo/redo\nCtrl+A select all · Ctrl+C copy values · Ctrl+V paste text as entities\nCtrl+F search · Delete: delete selection");
+            ui.label(keys("Ctrl+N new · Ctrl+O open · Ctrl+S save · Ctrl+Z / Ctrl+Y undo/redo\nCtrl+A select all · Ctrl+C copy values · Ctrl+V paste text as entities\nCtrl+F search · Delete: delete selection"));
             ui.separator();
             ui.label(RichText::new("Public data sources: DNS-over-HTTPS (Google/Cloudflare/Quad9), crt.sh, rdap.org, RIPEstat, ipinfo.io, Shodan InternetDB & CVEDB, archive.org, Gravatar, GitHub, OpenStreetMap Nominatim, Wikipedia, DuckDuckGo, plus optional VirusTotal/Shodan keys. Respect each service's terms and rate limits, and only investigate targets you are authorised to.").small().weak());
         });
@@ -5541,6 +5543,18 @@ impl eframe::App for App {
         if !self.jobs.running.is_empty() {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
+    }
+}
+
+/// Shortcut text for labels and hints: "Ctrl+" on Windows and Linux, "⌘" on macOS, where the
+/// same shortcuts use the Command key.
+fn keys(text: &str) -> String {
+    if cfg!(target_os = "macos") {
+        text.replace("Ctrl+click", "⌘-click")
+            .replace("Ctrl/", "⌘/")
+            .replace("Ctrl+", "⌘")
+    } else {
+        text.to_owned()
     }
 }
 

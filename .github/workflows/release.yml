@@ -24,6 +24,8 @@ jobs:
             os: windows-latest
             # build the Visual C++ runtime in, so it runs on a clean Windows install
             rustflags: -C target-feature=+crt-static
+          - name: macos-aarch64
+            os: macos-latest # Apple Silicon
     runs-on: ${{ matrix.os }}
     env:
       RUSTFLAGS: ${{ matrix.rustflags }}
@@ -63,6 +65,18 @@ jobs:
           Copy-Item target/release/mthreads.exe, README.md, LICENSE-MIT, LICENSE-APACHE $dir
           Compress-Archive -Path $dir -DestinationPath "$dir.zip"
           (Get-FileHash "$dir.zip" -Algorithm SHA256).Hash.ToLower() + "  $dir.zip" | Out-File -Encoding ascii "$dir.zip.sha256"
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          test "$(uname -m)" = arm64
+          dir="mthreads-${GITHUB_REF_NAME}-${{ matrix.name }}"
+          mkdir "$dir"
+          ./packaging/macos/make-app.sh target/release/mthreads "${GITHUB_REF_NAME#v}" "$dir"
+          ./packaging/macos/smoke-test.sh "$dir/mThreads.app"
+          cp README.md LICENSE-MIT LICENSE-APACHE "$dir/"
+          ditto -c -k --keepParent "$dir" "$dir.zip"
+          shasum -a 256 "$dir.zip" > "$dir.zip.sha256"
 
       - uses: actions/upload-artifact@v7
         with:

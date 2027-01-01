@@ -108,13 +108,19 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Windows: %APPDATA%\MThreads. Linux/macOS: $XDG_CONFIG_HOME/mthreads or ~/.config/mthreads.
+    /// Windows: %APPDATA%\MThreads. macOS: ~/Library/Application Support/mThreads.
+    /// Linux: $XDG_CONFIG_HOME/mthreads or ~/.config/mthreads.
     pub fn dir() -> PathBuf {
         if cfg!(windows) {
             let base = std::env::var("APPDATA")
                 .map(PathBuf::from)
                 .unwrap_or_else(|_| PathBuf::from("."));
             base.join("MThreads")
+        } else if cfg!(target_os = "macos") {
+            let home = std::env::var("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|_| PathBuf::from("."));
+            home.join("Library/Application Support/mThreads")
         } else {
             let base = std::env::var("XDG_CONFIG_HOME")
                 .map(PathBuf::from)
