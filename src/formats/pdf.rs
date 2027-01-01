@@ -18,16 +18,52 @@ fn esc(s: &str) -> String {
             '\\' => o.push_str("\\\\"),
             c if (c as u32) < 32 => o.push(' '),
             c if (c as u32) < 127 => o.push(c),
-            // WinAnsi approximations for common characters; others become '?'
+            // Latin-1 letters (é, ü, ç, ñ, ß, ...) have the same codes in WinAnsiEncoding
+            c if (0xA0..=0xFF).contains(&(c as u32)) => o.push_str(&format!("\\{:03o}", c as u32)),
+            c if winansi(c).is_some() => o.push_str(&format!("\\{:03o}", winansi(c).unwrap())),
+            // approximations for a few common characters; others become '?'
             '→' => o.push_str("->"),
             '←' => o.push_str("<-"),
-            '…' => o.push_str("..."),
             '·' => o.push('-'),
             '×' => o.push('x'),
             _ => o.push('?'),
         }
     }
     o
+}
+
+/// Codes 0x80-0x9F of WinAnsiEncoding (the font encoding used here).
+fn winansi(c: char) -> Option<u32> {
+    Some(match c {
+        '€' => 0x80,
+        '‚' => 0x82,
+        'ƒ' => 0x83,
+        '„' => 0x84,
+        '…' => 0x85,
+        '†' => 0x86,
+        '‡' => 0x87,
+        'ˆ' => 0x88,
+        '‰' => 0x89,
+        'Š' => 0x8A,
+        '‹' => 0x8B,
+        'Œ' => 0x8C,
+        'Ž' => 0x8E,
+        '‘' => 0x91,
+        '’' => 0x92,
+        '“' => 0x93,
+        '”' => 0x94,
+        '•' => 0x95,
+        '–' => 0x96,
+        '—' => 0x97,
+        '˜' => 0x98,
+        '™' => 0x99,
+        'š' => 0x9A,
+        '›' => 0x9B,
+        'œ' => 0x9C,
+        'ž' => 0x9E,
+        'Ÿ' => 0x9F,
+        _ => return None,
+    })
 }
 
 fn trunc(s: &str, n: usize) -> String {
@@ -274,4 +310,17 @@ pub fn write(
         .as_bytes(),
     );
     std::fs::write(path, out).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::esc;
+
+    #[test]
+    fn accented_letters_survive() {
+        assert_eq!(esc("Société Générale"), "Soci\\351t\\351 G\\351n\\351rale");
+        assert_eq!(esc("Müller – 5 €"), "M\\374ller \\226 5 \\200");
+        assert_eq!(esc("a(b)\\"), "a\\(b\\)\\\\");
+        assert_eq!(esc("تونس"), "????");
+    }
 }
