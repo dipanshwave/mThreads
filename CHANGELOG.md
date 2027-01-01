@@ -8,6 +8,10 @@ All notable changes to mThreads are documented here. The format follows [Keep a 
 
 - **macOS version for Apple Silicon Macs** (M1 or newer, macOS 11 or later): a `mThreads.app` download, built, tested and opened on an Apple Silicon Mac in CI before every release. Settings are kept in `~/Library/Application Support/mThreads`, keyboard shortcuts use ⌘, and "Show in folder" reveals the file in Finder. The app isn't notarized yet, so macOS asks you to allow it once (see the README). ([#16](https://github.com/dipanshwave/mThreads/issues/16))
 
+### Fixed
+
+- Scroll bars were drawn on top of list contents and covered the **+** buttons in the entity palette. They now have their own space (the ribbon's stays hidden until you hover it).
+
 ## [0.2.1] - 2026-12-31
 
 ### Fixed

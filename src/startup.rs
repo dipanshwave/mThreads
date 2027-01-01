@@ -334,12 +334,40 @@ pub fn run(mut options: eframe::NativeOptions, demo_dir: Option<PathBuf>) -> Exi
     }
     // nothing worked: start from the top next time, e.g. after a driver update
     let _ = std::fs::remove_file(state_file());
-    report(
-        "mThreads could not start.",
-        "It could not open a window with your graphics setup. Updating the graphics driver usually fixes this.",
-        &error,
-    );
+    report("mThreads could not start.", &start_hint(&error), &error);
     ExitCode::FAILURE
+}
+
+/// What to tell the user when no window could be opened. A missing system library
+/// (common on minimal Linux installs) is not a driver problem, so name it.
+fn start_hint(error: &str) -> String {
+    let lib = error
+        .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`' | ':' | ','))
+        .find(|w| w.starts_with("lib") && w.contains(".so"))
+        .map(|w| w.trim_end_matches('.').to_string());
+    if let Some(lib) = lib {
+        let pkg = match lib.split(".so").next().unwrap_or("") {
+            "libxkbcommon-x11" => " (Debian/Ubuntu: libxkbcommon-x11-0, Fedora: libxkbcommon-x11)",
+            "libxkbcommon" => " (Debian/Ubuntu: libxkbcommon0, Fedora: libxkbcommon)",
+            "libwayland-client" => {
+                " (Debian/Ubuntu: libwayland-client0, Fedora: libwayland-client)"
+            }
+            "libGL" | "libEGL" => {
+                " (Debian/Ubuntu: libgl1 and libegl1, Fedora: mesa-libGL and mesa-libEGL)"
+            }
+            "libX11" | "libX11-xcb" => {
+                " (Debian/Ubuntu: libx11-6 and libx11-xcb1, Fedora: libX11-xcb)"
+            }
+            "libXcursor" | "libXrandr" | "libXi" => {
+                " (Debian/Ubuntu: libxcursor1, libxrandr2 and libxi6)"
+            }
+            _ => "",
+        };
+        return format!(
+            "A system library it needs is missing: {lib}. Install it with your package manager{pkg}, then start mThreads again."
+        );
+    }
+    "It could not open a window with your graphics setup. Updating the graphics driver usually fixes this.".to_string()
 }
 
 /// The second pass only begins after the first frame was drawn without an error.
@@ -433,5 +461,15 @@ mod tests {
     fn only_opengl_elsewhere() {
         assert_eq!(Renderer::parse("directx"), None);
         assert_eq!(Renderer::OpenGl.next(), None);
+    }
+
+    #[test]
+    fn missing_library_is_named() {
+        let h = start_hint("Library libxkbcommon-x11.so could not be loaded.");
+        assert!(
+            h.contains("libxkbcommon-x11.so") && h.contains("libxkbcommon-x11-0"),
+            "{h}"
+        );
+        assert!(start_hint("NoGlutinConfigs").contains("graphics driver"));
     }
 }

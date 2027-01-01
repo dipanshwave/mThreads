@@ -4,7 +4,7 @@
 //! investigation (drop a domain, run a machine, inspect the result, add a
 //! fictional person with a photo, a document and social profiles, then show
 //! the themes) and saves a PNG of the window every 100 ms.
-//! `tools/make_gif.py` turns them into a GIF. The demo uses default settings
+//! CONTRIBUTING.md shows how to turn them into a GIF. The demo uses default settings
 //! (Light theme), so your API keys and theme are not used. The person is made
 //! up and their photo is a generated cartoon avatar.
 

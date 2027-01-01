@@ -188,7 +188,7 @@ On Windows it uses OpenGL, and switches to DirectX 12 or CPU drawing by itself i
 
 ## Roadmap
 
-Highlights from [ROADMAP.md](ROADMAP.md): more transforms (urlscan, URLhaus, GreyNoise, OTX…), video thumbnails, a timeline view, STIX/GEXF import/export, macOS builds, and packages for Flatpak, AUR, Scoop and winget. **Want one of these? Grab the issue and say hi.**
+Highlights from [ROADMAP.md](ROADMAP.md): more transforms (urlscan, URLhaus, GreyNoise, OTX…), video thumbnails, a timeline view, STIX/GEXF import/export, macOS builds, a mobile app, and packages for Flatpak, AUR, Scoop and winget. **Want one of these? Grab the issue and say hi.**
 
 ## Contributing
 

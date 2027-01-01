@@ -274,6 +274,9 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
         sp.menu_margin = Margin::same(6);
         sp.window_margin = Margin::same(12);
         sp.icon_spacing = 6.0;
+        // Scroll bars take their own space. The floating default is drawn over the content
+        // and covered right-aligned buttons, such as the + in the entity palette.
+        sp.scroll = egui::style::ScrollStyle::solid();
         s.text_styles = [
             (TextStyle::Heading, FontId::new(18.0, family.clone())),
             (TextStyle::Body, FontId::new(body, family.clone())),
