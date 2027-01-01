@@ -20,6 +20,7 @@
 </p>
 
 <p align="center">
+  <a href="#download-a-release">Download</a> ·
   <a href="#install">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#features">Features</a> ·
@@ -64,7 +65,13 @@ Switch themes under **View → Appearance** (or the Settings tab). **Icons / Cir
 
 ### Download a release
 
-Grab the latest build from the [Releases page](https://github.com/dipanshwave/mThreads/releases).
+| Your system | Download (v0.2.5) | Checksum |
+|---|---|---|
+| **Windows** 10 or 11, 64-bit | [**Windows .zip, 8.5 MB**](https://github.com/dipanshwave/mThreads/releases/download/v0.2.5/mthreads-v0.2.5-windows-x86_64.zip) | [SHA-256](https://github.com/dipanshwave/mThreads/releases/download/v0.2.5/mthreads-v0.2.5-windows-x86_64.zip.sha256) |
+| **macOS** 11 or later, Apple Silicon (M1 or newer) | [**macOS .zip, 7 MB**](https://github.com/dipanshwave/mThreads/releases/download/v0.2.5/mthreads-v0.2.5-macos-aarch64.zip) | [SHA-256](https://github.com/dipanshwave/mThreads/releases/download/v0.2.5/mthreads-v0.2.5-macos-aarch64.zip.sha256) |
+| **Linux** 64-bit (x86_64) | [**Linux .tar.gz, 10.6 MB**](https://github.com/dipanshwave/mThreads/releases/download/v0.2.5/mthreads-v0.2.5-linux-x86_64.tar.gz) | [SHA-256](https://github.com/dipanshwave/mThreads/releases/download/v0.2.5/mthreads-v0.2.5-linux-x86_64.tar.gz.sha256) |
+
+**[Latest release](https://github.com/dipanshwave/mThreads/releases/latest)** (always the newest version, with release notes) · [All releases](https://github.com/dipanshwave/mThreads/releases)
 
 **Windows 10 or 11 (64-bit):** unzip `mthreads-…-windows-x86_64.zip` and run `mthreads.exe`. There is nothing else to install. The app isn't code-signed yet, so Windows may show "Windows protected your PC": click **More info → Run anyway**.
 
