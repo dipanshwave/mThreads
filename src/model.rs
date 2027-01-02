@@ -273,6 +273,83 @@ fn one_half() -> f32 {
     1.5
 }
 
+/// The current time as stored in graph files: RFC 3339 in UTC, so that investigators in
+/// different time zones read the same moment.
+pub fn now_utc() -> String {
+    chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+/// Where a link came from: which transform or action made it, who answered, and when.
+#[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(default)]
+pub struct Source {
+    /// The transform's name, or how the link was added, e.g. "Added by hand".
+    pub name: String,
+    /// The relationship this source reported, e.g. "A record".
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    /// Who answered, e.g. "dns.google". Empty when nothing was looked up online.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub via: String,
+    /// When the answer was first and last fetched (see [`now_utc`]).
+    pub first: String,
+    pub last: String,
+    /// Dates found in the data itself, e.g. "certificates valid 2021-01-02 to 2024-03-04".
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub observed: String,
+}
+
+impl Source {
+    pub fn now(name: impl Into<String>) -> Self {
+        let t = now_utc();
+        Source {
+            name: name.into(),
+            first: t.clone(),
+            last: t,
+            ..Default::default()
+        }
+    }
+
+    /// A link the user made themselves.
+    pub fn by_hand() -> Self {
+        Self::now("Added by hand")
+    }
+
+    /// "retrieved 2027-01-02 02:07:14 UTC", with the first time too if it was fetched again.
+    pub fn when(&self) -> String {
+        let show = |t: &str| t.replace('T', " ").replace('Z', " UTC");
+        let verb = if self.via.is_empty() {
+            "added"
+        } else {
+            "retrieved"
+        };
+        if self.last.is_empty() {
+            String::new()
+        } else if self.first.is_empty() || self.first == self.last {
+            format!("{verb} {}", show(&self.last))
+        } else {
+            format!("{verb} {}, first {}", show(&self.last), show(&self.first))
+        }
+    }
+
+    /// Everything on one line, for reports and tooltips.
+    pub fn describe(&self) -> String {
+        let mut s = self.name.clone();
+        if !self.label.is_empty() {
+            s.push_str(&format!(" ({})", self.label));
+        }
+        if !self.via.is_empty() {
+            s.push_str(&format!(" via {}", self.via));
+        }
+        for part in [self.when(), self.observed.clone()] {
+            if !part.is_empty() {
+                s.push_str(&format!(", {part}"));
+            }
+        }
+        s
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub struct Link {
     pub id: Id,
@@ -288,6 +365,46 @@ pub struct Link {
     pub thickness: f32,
     #[serde(default)]
     pub props: BTreeMap<String, String>,
+    /// Empty for links from graphs saved before sources were recorded, or by other programs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<Source>,
+}
+
+impl Link {
+    /// Column names that go with [`Link::source_cells`].
+    pub const SOURCE_COLUMNS: [&'static str; 4] =
+        ["source", "via", "retrieved_utc", "dates_in_data"];
+
+    /// The sources as table cells. With several sources, each value names the one it is from.
+    pub fn source_cells(&self) -> [String; 4] {
+        let cell = |get: fn(&Source) -> &String| {
+            self.sources
+                .iter()
+                .filter(|s| !get(s).is_empty())
+                .map(|s| match self.sources.len() {
+                    1 => get(s).clone(),
+                    _ => format!("{}: {}", s.name, get(s)),
+                })
+                .collect::<Vec<_>>()
+                .join("; ")
+        };
+        let names: Vec<&str> = self.sources.iter().map(|s| s.name.as_str()).collect();
+        [
+            names.join("; "),
+            cell(|s| &s.via),
+            cell(|s| &s.last),
+            cell(|s| &s.observed),
+        ]
+    }
+
+    /// One line per source, for tooltips.
+    pub fn sources_text(&self) -> String {
+        if self.sources.is_empty() {
+            return "Source not recorded".into();
+        }
+        let lines: Vec<String> = self.sources.iter().map(Source::describe).collect();
+        lines.join("\n")
+    }
 }
 
 #[derive(Clone, Default, Serialize, Deserialize, Debug)]
@@ -372,9 +489,103 @@ impl Graph {
                 color: None,
                 thickness: 1.5,
                 props: BTreeMap::new(),
+                sources: vec![],
             },
         );
         Some(id)
+    }
+
+    /// Add a link and record where it came from.
+    pub fn add_link_from(
+        &mut self,
+        from: Id,
+        to: Id,
+        label: &str,
+        manual: bool,
+        source: Source,
+    ) -> Option<Id> {
+        let id = self.add_link(from, to, label, manual)?;
+        self.add_source(
+            id,
+            Source {
+                label: label.into(),
+                ..source
+            },
+        );
+        Some(id)
+    }
+
+    /// Record a source on a link. The same source reporting the same relationship again
+    /// updates the times instead of adding a second record.
+    pub fn add_source(&mut self, link: Id, s: Source) {
+        let Some(l) = self.links.get_mut(&link) else {
+            return;
+        };
+        match l
+            .sources
+            .iter_mut()
+            .find(|o| o.name == s.name && o.label == s.label)
+        {
+            Some(old) => {
+                // the stored format sorts by time
+                if old.first.is_empty() || (!s.first.is_empty() && s.first < old.first) {
+                    old.first = s.first;
+                }
+                if s.last >= old.last {
+                    old.last = s.last;
+                    old.via = s.via;
+                    old.observed = s.observed;
+                }
+            }
+            None => l.sources.push(s),
+        }
+    }
+
+    /// Entities that at least `min` different things lead to, with that number. These are
+    /// often shared infrastructure (a hosting provider's IP address, a CDN, a big mail
+    /// server), which makes unrelated entities look connected. Host names under one
+    /// registrable domain count once. `min` 0 turns this off.
+    pub fn shared(&self, min: usize) -> BTreeMap<Id, usize> {
+        if min == 0 {
+            return BTreeMap::new();
+        }
+        let is_host = |t: &str| {
+            matches!(
+                t,
+                "Domain" | "DNSName" | "Website" | "URL" | "MXRecord" | "NSRecord"
+            )
+        };
+        // what an IP address or server hosts is found in both directions: a domain resolves
+        // to it, and reverse lookups lead from it to domains
+        let hosts_others =
+            |t: &str| matches!(t, "IPv4" | "IPv6" | "Netblock" | "MXRecord" | "NSRecord");
+        let mut near: HashMap<Id, Vec<&Entity>> = HashMap::new();
+        for l in self.links.values() {
+            let (Some(a), Some(b)) = (self.entities.get(&l.from), self.entities.get(&l.to)) else {
+                continue;
+            };
+            near.entry(b.id).or_default().push(a);
+            if hosts_others(&a.etype) && is_host(&b.etype) {
+                near.entry(a.id).or_default().push(b);
+            }
+        }
+        near.into_iter()
+            .filter(|(_, v)| v.len() >= min)
+            .filter_map(|(id, v)| {
+                let different: HashSet<String> = v
+                    .iter()
+                    .map(|e| {
+                        if is_host(&e.etype) {
+                            let host = crate::extract::host_of(&e.etype, &e.value);
+                            crate::extract::registrable(&host)
+                        } else {
+                            format!("#{}", e.id)
+                        }
+                    })
+                    .collect();
+                (different.len() >= min).then_some((id, different.len()))
+            })
+            .collect()
     }
 
     pub fn remove_entities(&mut self, ids: &HashSet<Id>) {
@@ -507,7 +718,15 @@ impl Graph {
                 let l = self.links.remove(&lid).unwrap();
                 let f = if l.from == o { target } else { l.from };
                 let to = if l.to == o { target } else { l.to };
-                self.add_link(f, to, &l.label, l.manual);
+                if let Some(new) = self.add_link(f, to, &l.label, l.manual) {
+                    for s in l.sources {
+                        self.add_source(new, s);
+                    }
+                    let kept = self.links.get_mut(&new).unwrap();
+                    for (k, v) in l.props {
+                        kept.props.entry(k).or_insert(v);
+                    }
+                }
             }
         }
     }
@@ -516,6 +735,83 @@ impl Graph {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn source(name: &str, at: &str) -> Source {
+        Source {
+            name: name.into(),
+            via: "dns.google".into(),
+            first: at.into(),
+            last: at.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn links_keep_every_source_and_update_repeated_ones() {
+        let mut g = Graph::default();
+        let (a, _) = g.add_entity("Domain", "example.com", [0.0, 0.0]);
+        let (b, _) = g.add_entity("IPv4", "192.0.2.1", [0.0, 0.0]);
+        let (t1, t2) = ("2027-01-02T10:00:00Z", "2027-02-03T10:00:00Z");
+        let id = g
+            .add_link_from(a, b, "A record", false, source("DNS", t2))
+            .unwrap();
+        // an older answer (from a cache) does not replace the newer one
+        g.add_link_from(a, b, "A record", false, source("DNS", t1));
+        g.add_link_from(a, b, "Passive DNS", false, source("VirusTotal", t1));
+        let s = &g.links[&id].sources;
+        assert_eq!(s.len(), 2);
+        assert_eq!((s[0].first.as_str(), s[0].last.as_str()), (t1, t2));
+        assert_eq!(
+            s[0].describe(),
+            "DNS (A record) via dns.google, retrieved 2027-02-03 10:00:00 UTC, first 2027-01-02 10:00:00 UTC"
+        );
+        assert_eq!(
+            g.links[&id].source_cells()[0..2],
+            ["DNS; VirusTotal", "DNS: dns.google; VirusTotal: dns.google"]
+        );
+    }
+
+    #[test]
+    fn merging_entities_keeps_link_sources() {
+        let mut g = Graph::default();
+        let (a, _) = g.add_entity("Domain", "example.com", [0.0, 0.0]);
+        let (b, _) = g.add_entity("Domain", "example.org", [0.0, 0.0]);
+        let (ip, _) = g.add_entity("IPv4", "192.0.2.1", [0.0, 0.0]);
+        let t = "2027-01-02T10:00:00Z";
+        g.add_link_from(a, ip, "A record", false, source("one", t));
+        g.add_link_from(b, ip, "A record", false, source("two", t));
+        g.merge(a, &[b]);
+        let l = g.links.values().next().unwrap();
+        assert_eq!(g.links.len(), 1);
+        assert_eq!(l.sources.len(), 2);
+    }
+
+    #[test]
+    fn shared_entities_need_different_neighbours() {
+        let mut g = Graph::default();
+        let (ip, _) = g.add_entity("IPv4", "192.0.2.1", [0.0, 0.0]);
+        let (own, _) = g.add_entity("IPv4", "192.0.2.2", [0.0, 0.0]);
+        let (seed, _) = g.add_entity("Domain", "seed.test", [0.0, 0.0]);
+        for i in 0..6 {
+            // unrelated domains: three resolve to the IP, three come from a reverse lookup
+            let (d, _) = g.add_entity("Domain", &format!("site{i}.test"), [0.0, 0.0]);
+            if i < 3 {
+                g.add_link(d, ip, "A record", false);
+            } else {
+                g.add_link(ip, d, "PTR", false);
+            }
+            // one organisation's own host names
+            let (h, _) = g.add_entity("DNSName", &format!("host{i}.example.com"), [0.0, 0.0]);
+            g.add_link(h, own, "A record", false);
+            // a starting point with many results is not shared, nor is an IP with many ports
+            g.add_link(seed, h, "Certificate", false);
+            let (p, _) = g.add_entity("Port", &format!("{i}"), [0.0, 0.0]);
+            g.add_link(own, p, "Open port", false);
+        }
+        assert_eq!(g.shared(5), BTreeMap::from([(ip, 6)]));
+        assert!(g.shared(7).is_empty());
+        assert!(g.shared(0).is_empty());
+    }
 
     #[test]
     fn same_type_and_value_merge_case_insensitively() {

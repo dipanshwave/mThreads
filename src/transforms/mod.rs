@@ -6,6 +6,7 @@ pub mod local;
 pub mod people;
 pub mod web;
 
+use crate::model::{now_utc, Source};
 use crate::settings::{LocalTransform, Settings};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -20,6 +21,12 @@ pub struct Out {
     pub value: String,
     pub props: Vec<(String, String)>,
     pub label: String,
+    /// Dates in the data itself (see [`Out::dated`]).
+    #[serde(default)]
+    pub observed: String,
+    /// Who reported this result, if it was only one of the hosts the transform asked.
+    #[serde(default)]
+    pub via: String,
 }
 
 impl Out {
@@ -29,7 +36,21 @@ impl Out {
             value: value.into().trim().to_string(),
             props: vec![],
             label: label.into(),
+            observed: String::new(),
+            via: String::new(),
         }
+    }
+    /// When the source itself dates the result, e.g. "archived 2019-03-12". It is kept on the
+    /// link next to the time of the lookup, because the two can be years apart.
+    pub fn dated(mut self, when: impl Into<String>) -> Self {
+        self.observed = when.into();
+        self
+    }
+    /// The host that reported this result. Only needed when a transform asks several hosts;
+    /// otherwise it is recorded automatically.
+    pub fn via(mut self, host: impl Into<String>) -> Self {
+        self.via = host.into();
+        self
     }
     pub fn p(mut self, k: &str, v: impl Into<String>) -> Self {
         let v = v.into();
@@ -38,6 +59,35 @@ impl Out {
             self.props.push((k.into(), v.to_string()));
         }
         self
+    }
+}
+
+/// Where a transform's results came from. [`run_one`] records it from the requests made.
+#[derive(Clone, Debug)]
+pub struct Origin {
+    pub name: String,
+    /// Hosts that answered, e.g. "dns.google". Empty if the transform made no requests.
+    pub via: String,
+    /// When the oldest answer used was fetched. Answers can come from the cache, so this can
+    /// be earlier than the run.
+    pub at: String,
+}
+
+impl Origin {
+    /// The record kept on the link to one result.
+    pub fn source(&self, o: &Out) -> Source {
+        Source {
+            name: self.name.clone(),
+            label: o.label.clone(),
+            via: if o.via.is_empty() {
+                self.via.clone()
+            } else {
+                o.via.clone()
+            },
+            first: self.at.clone(),
+            last: self.at.clone(),
+            observed: o.observed.clone(),
+        }
     }
 }
 
@@ -811,11 +861,23 @@ pub struct Page {
     pub body: String,
 }
 
+/// An answer and where and when it was fetched.
+#[derive(Clone)]
+struct Fetched<T> {
+    data: T,
+    host: String,
+    at: String,
+}
+
+type Cache<T> = Arc<Mutex<HashMap<String, Fetched<T>>>>;
+
 pub struct Ctx {
     pub client: reqwest::blocking::Client,
-    pub s: Settings,
-    cache: Mutex<HashMap<String, String>>,
-    pages: Mutex<HashMap<String, Arc<Page>>>,
+    pub s: Arc<Settings>,
+    cache: Cache<String>,
+    pages: Cache<Arc<Page>>,
+    /// (host, time) of every answer used since [`Ctx::for_run`].
+    used: Mutex<Vec<(String, String)>>,
 }
 
 impl Ctx {
@@ -829,14 +891,60 @@ impl Ctx {
             .expect("http client");
         Ctx {
             client,
-            s,
-            cache: Mutex::new(HashMap::new()),
-            pages: Mutex::new(HashMap::new()),
+            s: Arc::new(s),
+            cache: Default::default(),
+            pages: Default::default(),
+            used: Default::default(),
+        }
+    }
+
+    /// The same client, settings and cache, with an empty record of the answers used.
+    fn for_run(&self) -> Self {
+        Ctx {
+            client: self.client.clone(),
+            s: self.s.clone(),
+            cache: self.cache.clone(),
+            pages: self.pages.clone(),
+            used: Default::default(),
+        }
+    }
+
+    fn note(&self, host: &str, at: &str) {
+        self.used.lock().unwrap().push((host.into(), at.into()));
+    }
+
+    /// Who answered since [`Ctx::for_run`], and the time of the oldest answer.
+    fn origin(&self, name: &str) -> Origin {
+        let used = self.used.lock().unwrap();
+        let mut hosts: Vec<&str> = vec![];
+        for (h, _) in used.iter() {
+            if !h.is_empty() && !hosts.contains(&h.as_str()) {
+                hosts.push(h);
+            }
+        }
+        let mut via = hosts[..hosts.len().min(3)].join(", ");
+        if hosts.len() > 3 {
+            via.push_str(&format!(" and {} more", hosts.len() - 3));
+        }
+        Origin {
+            name: name.into(),
+            via,
+            at: used
+                .iter()
+                .map(|(_, at)| at.clone())
+                .min()
+                .unwrap_or_else(now_utc),
         }
     }
 
     /// Raw GET: returns status and body, never errors on HTTP status.
     pub fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<(u16, String), String> {
+        let (st, r) = self.fetch(url, headers)?;
+        self.note(&r.host, &r.at);
+        Ok((st, r.data))
+    }
+
+    fn fetch(&self, url: &str, headers: &[(&str, &str)]) -> Result<(u16, Fetched<String>), String> {
         let mut rb = self.client.get(url);
         for (k, v) in headers {
             rb = rb.header(*k, *v);
@@ -845,20 +953,23 @@ impl Ctx {
             .send()
             .map_err(|e| format!("request to {} failed: {}", short(url), chain(&e)))?;
         let st = r.status().as_u16();
-        let body = r.text().map_err(|e| e.to_string())?;
-        Ok((st, body))
+        let host = r.url().host_str().unwrap_or("").to_string();
+        let data = r.text().map_err(|e| e.to_string())?;
+        let at = now_utc();
+        Ok((st, Fetched { data, host, at }))
     }
 
     /// GET that requires a 2xx status. Successful bodies are cached.
     pub fn text(&self, url: &str, headers: &[(&str, &str)]) -> Result<String, String> {
-        if let Some(b) = self.cache.lock().unwrap().get(url) {
-            return Ok(b.clone());
+        if let Some(r) = self.cache.lock().unwrap().get(url) {
+            self.note(&r.host, &r.at);
+            return Ok(r.data.clone());
         }
         // Retry transient failures (connection errors, rate limits, 5xx; crt.sh also returns spurious 404s).
         let mut attempt = 0;
-        let (st, body) = loop {
+        let (st, found) = loop {
             attempt += 1;
-            let r = self.get(url, headers);
+            let r = self.fetch(url, headers);
             let retry = match &r {
                 Err(_) => true,
                 Ok((st, _)) => *st == 429 || *st >= 500 || (*st == 404 && url.contains("crt.sh")),
@@ -871,10 +982,9 @@ impl Ctx {
         if !(200..300).contains(&st) {
             return Err(format!("HTTP {} from {}", st, short(url)));
         }
-        self.cache
-            .lock()
-            .unwrap()
-            .insert(url.to_string(), body.clone());
+        self.note(&found.host, &found.at);
+        let body = found.data.clone();
+        self.cache.lock().unwrap().insert(url.to_string(), found);
         Ok(body)
     }
 
@@ -886,7 +996,8 @@ impl Ctx {
     /// Fetch a web page (cached), following redirects.
     pub fn page(&self, url: &str) -> Result<Arc<Page>, String> {
         if let Some(p) = self.pages.lock().unwrap().get(url) {
-            return Ok(p.clone());
+            self.note(&p.host, &p.at);
+            return Ok(p.data.clone());
         }
         let r = self
             .client
@@ -896,6 +1007,7 @@ impl Ctx {
             .map_err(|e| format!("fetch {} failed: {}", short(url), chain(&e)))?;
         let status = r.status().as_u16();
         let final_url = r.url().to_string();
+        let host = r.url().host_str().unwrap_or("").to_string();
         let headers = r
             .headers()
             .iter()
@@ -908,10 +1020,13 @@ impl Ctx {
             headers,
             body,
         });
+        let at = now_utc();
+        self.note(&host, &at);
+        let data = p.clone();
         self.pages
             .lock()
             .unwrap()
-            .insert(url.to_string(), p.clone());
+            .insert(url.to_string(), Fetched { data, host, at });
         Ok(p)
     }
 }
@@ -953,13 +1068,15 @@ pub fn enc(s: &str) -> String {
     o
 }
 
-/// Run one transform with key checks, dedupe and the result limit applied.
-pub fn run_one(ctx: &Ctx, t: &TransformInfo, e: &Snap) -> Result<Vec<Out>, String> {
+/// Run one transform with key checks, dedupe and the result limit applied. Also returns where
+/// the results came from.
+pub fn run_one(ctx: &Ctx, t: &TransformInfo, e: &Snap) -> Result<(Vec<Out>, Origin), String> {
     if let Some(k) = t.key {
         if ctx.s.key(k).trim().is_empty() {
             return Err(format!("needs a {} API key (Settings > API keys)", k));
         }
     }
+    let ctx = &ctx.for_run();
     let mut outs = match &t.kind {
         Kind::Builtin(f) => f(ctx, e)?,
         Kind::Local(l) => local::run(l, e)?,
@@ -980,7 +1097,7 @@ pub fn run_one(ctx: &Ctx, t: &TransformInfo, e: &Snap) -> Result<Vec<Out>, Strin
             n <= lim
         }
     });
-    Ok(outs)
+    Ok((outs, ctx.origin(&t.name)))
 }
 
 #[cfg(test)]
@@ -1033,8 +1150,36 @@ mod tests {
             props: Default::default(),
             notes: String::new(),
         };
-        let outs = run_one(&ctx, &t, &e).unwrap();
+        let (outs, origin) = run_one(&ctx, &t, &e).unwrap();
         assert_eq!(outs.len(), 2);
+        // nothing was looked up online
+        assert_eq!((origin.name, origin.via), (t.name, String::new()));
+    }
+
+    #[test]
+    fn cached_answers_keep_the_time_they_were_fetched() {
+        let ctx = Ctx::new(Settings::default());
+        let old = Fetched {
+            data: "{}".to_string(),
+            host: "crt.sh".into(),
+            at: "2020-01-02T03:04:05Z".into(),
+        };
+        let url = "https://crt.sh/?q=test";
+        ctx.cache.lock().unwrap().insert(url.into(), old);
+
+        let run = ctx.for_run();
+        run.text(url, &[]).unwrap();
+        let origin = run.origin("Certificates");
+        assert_eq!(origin.via, "crt.sh");
+        assert_eq!(origin.at, "2020-01-02T03:04:05Z");
+        // another run must not inherit it
+        assert_eq!(ctx.for_run().origin("x").via, "");
+
+        let o = Out::new("DNSName", "a.test", "Certificate").dated("certificates valid 2019");
+        let s = origin.source(&o);
+        assert_eq!(s.label, "Certificate");
+        assert_eq!(s.observed, "certificates valid 2019");
+        assert_eq!(origin.source(&o.via("github.com")).via, "github.com");
     }
 
     #[test]

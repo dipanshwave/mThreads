@@ -84,18 +84,24 @@ pub fn write(path: &Path, g: &Graph, types: &HashMap<String, EntityType>) -> Res
         "Relationship".into(),
         "To type".into(),
         "To".into(),
+        "Source".into(),
+        "Via".into(),
+        "Retrieved (UTC)".into(),
+        "Dates in data".into(),
     ]];
     for l in g.links.values() {
         let (Some(a), Some(b)) = (g.entities.get(&l.from), g.entities.get(&l.to)) else {
             continue;
         };
-        links.push(vec![
+        let mut row = vec![
             tname(&a.etype),
             a.value.clone(),
             l.label.clone(),
             tname(&b.etype),
             b.value.clone(),
-        ]);
+        ];
+        row.extend(l.source_cells());
+        links.push(row);
     }
     let files: Vec<(&str, String)> = vec![
         ("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/><Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/><Override PartName=\"/xl/worksheets/sheet2.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/></Types>".into()),

@@ -40,13 +40,24 @@ fn cli(args: &[String]) -> bool {
                 notes: String::new(),
             };
             match transforms::run_one(&ctx, t, &e) {
-                Ok(outs) => {
+                Ok((outs, origin)) => {
+                    // on stderr, so that scripts reading the results don't see it
+                    let src = model::Source {
+                        name: origin.name,
+                        via: origin.via,
+                        last: origin.at,
+                        ..Default::default()
+                    };
+                    eprintln!("source: {}", src.describe());
                     for o in outs {
-                        let props: Vec<String> = o
+                        let mut props: Vec<String> = o
                             .props
                             .iter()
                             .map(|(k, v)| format!("{}={}", k, v))
                             .collect();
+                        if !o.observed.is_empty() {
+                            props.push(o.observed.clone());
+                        }
                         println!(
                             "{:<14} {:<50} [{}] {}",
                             o.etype,
@@ -155,7 +166,7 @@ fn run_machine_headless(s: &settings::Settings, name: &str, etype: &str, value: 
                     notes: String::new(),
                 };
                 match transforms::run_one(&ctx, t, &snap) {
-                    Ok(outs) => {
+                    Ok((outs, origin)) => {
                         let before = g.children(id).len();
                         let pos = g.entities[&id].pos;
                         let mut new_ids = vec![];
@@ -164,9 +175,10 @@ fn run_machine_headless(s: &settings::Settings, name: &str, etype: &str, value: 
                                 g.entities.get_mut(&id).unwrap().props.extend(o.props);
                                 continue;
                             }
+                            let source = origin.source(&o);
                             let (nid, is_new) = g.add_entity(&o.etype, &o.value, pos);
                             g.entities.get_mut(&nid).unwrap().props.extend(o.props);
-                            g.add_link(id, nid, &o.label, false);
+                            g.add_link_from(id, nid, &o.label, false, source);
                             if is_new {
                                 new_ids.push(nid);
                             }
@@ -265,9 +277,9 @@ fn convert(
         "graphml" => io::export_graphml(output, &graph)?,
         "xlsx" => formats::xlsx::write(output, &graph, &tmap)?,
         "csv" => io::export_entities_csv(output, &graph)?,
-        "html" => io::export_html(output, &graph, &tmap, "mThreads report")?,
+        "html" => io::export_html(output, &graph, &tmap, "mThreads report", s.shared_min)?,
         "svg" => io::export_svg(output, &graph, &tmap, false)?,
-        "pdf" => formats::pdf::write(output, "mThreads report", &graph, &tmap, None)?,
+        "pdf" => formats::pdf::write(output, "mThreads report", &graph, &tmap, None, s.shared_min)?,
         other => return Err(format!("cannot write .{} (images need the GUI)", other)),
     }
     Ok(format!(

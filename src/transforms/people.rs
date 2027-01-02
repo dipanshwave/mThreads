@@ -279,7 +279,8 @@ pub fn username_profiles(ctx: &Ctx, e: &Snap) -> R {
                     found.lock().unwrap().push(
                         Out::new("SocialProfile", site.profile.replace("{u}", u), site.name)
                             .p("platform", site.name)
-                            .p("username", u.clone()),
+                            .p("username", u.clone())
+                            .via(host_of("URL", &url)),
                     );
                 }
             });

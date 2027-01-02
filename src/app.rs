@@ -13,7 +13,7 @@ use crate::io;
 use crate::jobs::{Jobs, Msg};
 use crate::layout;
 use crate::machines::{self, Machine};
-use crate::model::{self, Entity, EntityType, Graph, Id, BOOKMARKS};
+use crate::model::{self, Entity, EntityType, Graph, Id, Source, BOOKMARKS};
 use crate::settings::{LocalTransform, NodeStyle, Settings};
 use crate::transforms::{self, Ctx, Snap, TransformInfo};
 use eframe::egui::{
@@ -195,6 +195,11 @@ pub struct App {
 
 fn c32(c: [u8; 3]) -> Color32 {
     Color32::from_rgb(c[0], c[1], c[2])
+}
+
+/// Explains the "shared" badge (see [`Graph::shared`]).
+fn shared_hint(n: usize) -> String {
+    format!("{n} different entities lead here. If it is shared, such as a hosting provider's IP address, a CDN or a large mail server, links through it do not show that those entities are related.")
 }
 
 /// A clickable coloured dot (bookmark colours), drawn rather than relying on font glyphs.
@@ -487,7 +492,12 @@ impl App {
         );
     }
 
-    fn apply_result(&mut self, src: (String, String), outs: Vec<transforms::Out>) {
+    fn apply_result(
+        &mut self,
+        src: (String, String),
+        outs: Vec<transforms::Out>,
+        origin: transforms::Origin,
+    ) {
         let src_id = match self.graph.find(&src.0, &src.1) {
             Some(i) => i,
             None => {
@@ -507,13 +517,15 @@ impl App {
                 }
                 continue;
             }
+            let source = origin.source(&o);
             let (id, is_new) = self.graph.add_entity(&o.etype, &o.value, srcpos);
             if let Some(e) = self.graph.entities.get_mut(&id) {
                 for (k, v) in o.props {
                     e.props.insert(k, v);
                 }
             }
-            self.graph.add_link(src_id, id, &o.label, false);
+            self.graph
+                .add_link_from(src_id, id, &o.label, false, source);
             if is_new {
                 new_ids.push(id);
             }
@@ -528,7 +540,7 @@ impl App {
         while let Ok(m) = self.jobs.rx.try_recv() {
             match m {
                 Msg::Log(s) => self.push_log(s),
-                Msg::Result { src, outs } => self.apply_result(src, outs),
+                Msg::Result { src, outs, origin } => self.apply_result(src, outs, origin),
                 Msg::Done(id) => {
                     self.jobs.running.remove(&id);
                     finished = true;
@@ -666,7 +678,8 @@ impl App {
         }
         for &from in &link_to {
             if from != id {
-                self.graph.add_link(from, id, prof.platform, false);
+                self.graph
+                    .add_link_from(from, id, prof.platform, false, Source::by_hand());
             }
         }
         if link_to.is_empty() {
@@ -848,8 +861,13 @@ impl App {
                     .get(&from)
                     .map(|e| e.etype == "Person")
                     .unwrap_or(false);
-                self.graph
-                    .add_link(from, id, kind.link_label(person), false);
+                self.graph.add_link_from(
+                    from,
+                    id,
+                    kind.link_label(person),
+                    false,
+                    Source::by_hand(),
+                );
                 if person && kind == media::Kind::Image && media::can_preview(path) {
                     if let Some(pe) = self.graph.entities.get_mut(&from) {
                         if !pe.props.contains_key(media::PHOTO) {
@@ -956,6 +974,15 @@ impl App {
                     "Shortest path: {} hops (highlighted in orange)",
                     p.len() - 1
                 ));
+                let shared = self.graph.shared(self.settings.shared_min);
+                for id in &p[1..p.len() - 1] {
+                    if let Some(n) = shared.get(id) {
+                        self.push_log(format!(
+                            "Note: the path runs through '{}', which {n} different entities lead to. If it is shared, the connection may be a coincidence.",
+                            truncate(&self.graph.entities[id].value, 60)
+                        ));
+                    }
+                }
                 self.highlight = p.iter().copied().collect();
                 self.selected = self.highlight.clone();
             }
@@ -981,7 +1008,8 @@ impl App {
         }
         self.snapshot();
         for &o in &s[1..] {
-            self.graph.add_link(s[0], o, "", true);
+            self.graph
+                .add_link_from(s[0], o, "", true, Source::by_hand());
         }
     }
 
@@ -1066,7 +1094,8 @@ impl App {
             ];
             let (id, _) = self.graph.add_entity(t, v, p);
             for &src in link_from {
-                self.graph.add_link(src, id, "Imported", true);
+                self.graph
+                    .add_link_from(src, id, "Imported", true, Source::now("Added from text"));
             }
             new_sel.insert(id);
         }
@@ -1402,7 +1431,13 @@ impl App {
             ),
             "mtgx" | "mtgl" => formats::maltego::write_mtgx(&p, &self.graph, &self.type_map),
             "xlsx" => formats::xlsx::write(&p, &self.graph, &self.type_map),
-            _ => io::export_html(&p, &self.graph, &self.type_map, &self.title()),
+            _ => io::export_html(
+                &p,
+                &self.graph,
+                &self.type_map,
+                &self.title(),
+                self.settings.shared_min,
+            ),
         };
         match r {
             Ok(()) => self.push_log(format!("Exported {}", p.display())),
@@ -1456,6 +1491,7 @@ impl App {
                             &self.graph,
                             &self.type_map,
                             Some((jpg.into_inner(), w as u32, h as u32)),
+                            self.settings.shared_min,
                         )
                     })
             }
@@ -1607,15 +1643,22 @@ impl App {
                     }
                 }
             }
+            let file = std::path::Path::new(&ci.path)
+                .file_name()
+                .map(|f| f.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let source = Source::now(format!("Imported from {file}"));
             match ci.link_mode {
                 1 => {
                     for w in ids.windows(2) {
-                        self.graph.add_link(w[0], w[1], "", true);
+                        self.graph
+                            .add_link_from(w[0], w[1], "", true, source.clone());
                     }
                 }
                 2 => {
                     for &o in ids.iter().skip(1) {
-                        self.graph.add_link(ids[0], o, "", true);
+                        self.graph
+                            .add_link_from(ids[0], o, "", true, source.clone());
                     }
                 }
                 _ => {}
@@ -1820,6 +1863,7 @@ impl App {
         }
 
         let (nodes, edges) = self.build_display();
+        let shared = self.graph.shared(self.settings.shared_min);
         let hit = |p: Pos2| -> Option<usize> {
             nodes
                 .iter()
@@ -1907,7 +1951,13 @@ impl App {
                     if let Some(h) = pointer.and_then(hit) {
                         if nodes[h].group.is_none() && nodes[h].members[0] != from {
                             self.snapshot();
-                            self.graph.add_link(from, nodes[h].members[0], "", true);
+                            self.graph.add_link_from(
+                                from,
+                                nodes[h].members[0],
+                                "",
+                                true,
+                                Source::by_hand(),
+                            );
                         }
                     }
                 }
@@ -1973,6 +2023,32 @@ impl App {
         } else {
             None
         };
+        // ---- tooltips: why an entity is flagged, and where a link came from ----
+        let tip = match (&self.drag, hovered) {
+            (Drag::None, Some(h)) => match nodes[h].members[..] {
+                [id] => shared.get(&id).map(|n| shared_hint(*n)),
+                _ => None,
+            },
+            (Drag::None, None) => pointer
+                .filter(|p| rect.contains(*p))
+                .and_then(edge_hit)
+                .and_then(|l| self.graph.links.get(&l))
+                .map(|l| {
+                    let value = |id| {
+                        let e = self.graph.entities.get(id);
+                        truncate(e.map(|e| e.value.as_str()).unwrap_or(""), 40)
+                    };
+                    let ends = format!("{} -> {}", value(&l.from), value(&l.to));
+                    format!("{ends}\n{}", l.sources_text())
+                }),
+            _ => None,
+        };
+        if let Some(t) = tip {
+            resp.clone().on_hover_ui_at_pointer(|ui| {
+                ui.set_max_width(460.0);
+                ui.label(t);
+            });
+        }
         let mut focus: HashSet<usize> = HashSet::new();
         if let Some(h) = hovered {
             focus.insert(h);
@@ -2344,6 +2420,32 @@ impl App {
                     (3.0 * zoom).max(2.0),
                     theme::ERR,
                 );
+            }
+            // many different things lead here: possibly shared, so don't read much into it
+            let flagged = match n.members[..] {
+                [id] if n.group.is_none() => shared.get(&id),
+                _ => None,
+            };
+            if let Some(count) = flagged.filter(|_| r > 5.0) {
+                let text = if zoom > 0.6 {
+                    format!("shared: {count}")
+                } else {
+                    count.to_string()
+                };
+                let fs = (9.0 * zoom.sqrt()).clamp(8.0, 12.0);
+                let ink = Color32::from_gray(20).gamma_multiply(a);
+                let g = painter.layout_no_wrap(text, label_font(fs), ink);
+                let br = Align2::CENTER_BOTTOM
+                    .anchor_size(p - vec2(0.0, r * 0.95), g.size() + vec2(8.0, 2.0));
+                let amber = theme::WARN.gamma_multiply(a);
+                painter.rect(
+                    br,
+                    CornerRadius::same(6),
+                    amber,
+                    Stroke::new(1.0_f32, cc.bg),
+                    StrokeKind::Outside,
+                );
+                painter.galley(br.min + vec2(4.0, 1.0), g, ink);
             }
             if file_missing && r > 5.0 {
                 // the entity's file is not on this computer
@@ -3977,6 +4079,14 @@ impl App {
             }
             ui.heading(&tname);
         });
+        if let Some(n) = self.graph.shared(self.settings.shared_min).get(&id) {
+            egui::Frame::group(ui.style())
+                .stroke(Stroke::new(1.0_f32, theme::WARN))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(shared_hint(*n));
+                });
+        }
         let attach = self.file_section(ui, &mut e);
         let mut goto: Option<Id> = None;
         egui::Grid::new("details")
@@ -4117,21 +4227,22 @@ impl App {
         egui::CollapsingHeader::new("Links")
             .default_open(true)
             .show(ui, |ui| {
-                let mut inc: Vec<(Id, String)> = vec![];
-                let mut out: Vec<(Id, String)> = vec![];
+                let mut inc: Vec<(Id, String, String)> = vec![];
+                let mut out: Vec<(Id, String, String)> = vec![];
                 for l in self.graph.links.values() {
                     if l.to == id {
-                        inc.push((l.from, l.label.clone()));
+                        inc.push((l.from, l.label.clone(), l.sources_text()));
                     }
                     if l.from == id {
-                        out.push((l.to, l.label.clone()));
+                        out.push((l.to, l.label.clone(), l.sources_text()));
                     }
                 }
                 ui.label(RichText::new(format!("Incoming ({})", inc.len())).strong());
-                for (o, label) in inc.iter().take(200) {
+                for (o, label, sources) in inc.iter().take(200) {
                     if let Some(oe) = self.graph.entities.get(o) {
                         if ui
                             .link(format!("<- {}  [{}]", truncate(&oe.value, 40), label))
+                            .on_hover_text(sources)
                             .clicked()
                         {
                             goto = Some(*o);
@@ -4139,10 +4250,11 @@ impl App {
                     }
                 }
                 ui.label(RichText::new(format!("Outgoing ({})", out.len())).strong());
-                for (o, label) in out.iter().take(200) {
+                for (o, label, sources) in out.iter().take(200) {
                     if let Some(oe) = self.graph.entities.get(o) {
                         if ui
                             .link(format!("-> {}  [{}]", truncate(&oe.value, 40), label))
+                            .on_hover_text(sources)
                             .clicked()
                         {
                             goto = Some(*o);
@@ -4522,6 +4634,33 @@ impl App {
             ui.checkbox(&mut l.manual, "dashed (manual link)");
             ui.end_row();
         });
+        ui.add_space(4.0);
+        ui.label(RichText::new("Where it came from").strong());
+        if l.sources.is_empty() {
+            ui.label(
+                RichText::new("Not recorded. The link was made by an older version of mThreads or by another program.")
+                    .weak(),
+            );
+        }
+        for s in &l.sources {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(&s.name).strong());
+                let via = if s.via.is_empty() {
+                    String::new()
+                } else {
+                    format!("From {}", s.via)
+                };
+                for line in [&s.label, &via, &s.when(), &s.observed] {
+                    if !line.is_empty() {
+                        let mut c = line.chars();
+                        let first = c.next().unwrap_or_default().to_uppercase();
+                        ui.label(format!("{first}{}", c.as_str()));
+                    }
+                }
+            });
+        }
+        ui.add_space(4.0);
         if ui.button("Reverse direction").clicked() {
             std::mem::swap(&mut l.from, &mut l.to);
         }
@@ -4667,6 +4806,17 @@ impl App {
                 .filter(|e| !e.notes.is_empty())
                 .count()
         ));
+        let mut shared: Vec<(Id, usize)> = self
+            .graph
+            .shared(self.settings.shared_min)
+            .into_iter()
+            .collect();
+        if !shared.is_empty() {
+            ui.label(
+                RichText::new(format!("{} possibly shared (listed below)", shared.len()))
+                    .color(theme::WARN),
+            );
+        }
         ui.separator();
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for e in self.graph.entities.values() {
@@ -4697,6 +4847,25 @@ impl App {
                     ui.end_row();
                 }
             });
+        let mut pick = None;
+        if !shared.is_empty() {
+            shared.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+            ui.separator();
+            ui.label(RichText::new(format!("Shared entities ({})", shared.len())).strong());
+            ui.label(RichText::new(io::SHARED_NOTE).weak());
+            for (id, n) in shared.iter().take(100) {
+                let e = &self.graph.entities[id];
+                let text = format!("{}  ({n})", truncate(&e.value, 40));
+                if ui.link(text).on_hover_text(shared_hint(*n)).clicked() {
+                    pick = Some(*id);
+                }
+            }
+        }
+        if let Some(id) = pick {
+            self.selected = HashSet::from([id]);
+            self.right = RightTab::Details;
+            self.center_on(id);
+        }
         if let Some(t) = sel {
             self.select_type(&t);
         }
@@ -5049,6 +5218,11 @@ impl App {
                 ui.label("Entity style");
                 ui.radio_value(&mut s.node_style, NodeStyle::Icons, "Icons");
                 ui.radio_value(&mut s.node_style, NodeStyle::Circles, "Circles");
+            });
+            ui.horizontal(|ui| {
+                ui.label("Flag entities as shared from");
+                ui.add(egui::DragValue::new(&mut s.shared_min).range(0..=1000));
+                ui.label("different entities leading to them (0 = never)");
             });
             ui.checkbox(&mut s.auto_layout, "Re-layout (organic) when transforms finish");
             ui.checkbox(&mut s.lock_layout, "Lock layout: existing entities don't move on auto re-layout");

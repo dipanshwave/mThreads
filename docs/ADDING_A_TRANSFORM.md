@@ -55,6 +55,8 @@ Useful helpers:
 | `ctx.s.key("name")` | The user's API key for a keyed transform. |
 | `enc(s)` | URL-encode a path or query component. |
 | `Out::new(type, value, label).p(k, v)` | A result entity with properties. Empty values are skipped. |
+| `.dated(when)` | When the source itself dates the result, e.g. `"archived 2019-03-12"`. Kept on the link. |
+| `.via(host)` | The host that reported this result, if your transform asks several. |
 | `e.upd()` | An `Out` that updates the input entity instead of creating a new one. |
 | `extract::*` | Regex extractors (`emails`, `domains`, …), `registrable()`, `host_of()`, `detect()`. |
 
@@ -62,6 +64,7 @@ Rules:
 
 - Return `Err(String)` with a short, human-readable message. Never `panic!` or `unwrap()` on network data.
 - Don't de-duplicate or truncate. `run_one` already does both, using the user's result limit.
+- Make requests through `ctx`. It records on each link which host answered and when, so you don't have to. If the data has its own dates, add them with `.dated(...)`.
 - Respect the service's terms and rate limits. If it needs a key, use a keyed registration (below).
 
 ### Step 2: register it
@@ -162,7 +165,9 @@ The program also receives the environment variables `MTHREADS_VALUE`, `MTHREADS_
 
 ```
 EmailAddress|admin@example.com|Found in page
-{"type":"Person","value":"Jane Doe","label":"Owner","props":{"role":"CEO"}}
+{"type":"Person","value":"Jane Doe","label":"Owner","source":"my-db","date":"2021-05","props":{"role":"CEO"}}
 ```
+
+Only `type` and `value` are needed. `source` (who reported it) and `date` (when the data is from) are kept on the link.
 
 A bare value on its own line gets its type auto-detected. If a local transform turns out to be generally useful, consider porting it to Rust and sending a PR.
