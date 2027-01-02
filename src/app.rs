@@ -1386,6 +1386,7 @@ impl App {
             "entities" => ("entities.csv", "csv"),
             "links" => ("links.csv", "csv"),
             "graphml" => ("graph.graphml", "graphml"),
+            "gexf" => ("graph.gexf", "gexf"),
             "svg" => ("graph.svg", "svg"),
             "mtgx" => ("graph.mtgx", "mtgx"),
             "mtgl" => ("graph.mtgl", "mtgl"),
@@ -1423,6 +1424,7 @@ impl App {
             "entities" => io::export_entities_csv(&p, &self.graph),
             "links" => io::export_links_csv(&p, &self.graph),
             "graphml" => io::export_graphml(&p, &self.graph),
+            "gexf" => io::export_gexf(&p, &self.graph, &self.type_map),
             "svg" => io::export_svg(
                 &p,
                 &self.graph,
@@ -2997,6 +2999,7 @@ impl App {
                                         ("mtgx", "Maltego graph (.mtgx)…"),
                                         ("mtgl", "Maltego graph (.mtgl)…"),
                                         ("graphml", "GraphML (Gephi, yEd, Cytoscape)…"),
+                                        ("gexf", "GEXF (Gephi)…"),
                                     ],
                                 ),
                                 (
@@ -3554,6 +3557,7 @@ impl App {
                             ("mtgx", "Maltego graph (.mtgx)…"),
                             ("mtgl", "Maltego graph (.mtgl)…"),
                             ("graphml", "GraphML (Gephi, yEd, Cytoscape)…"),
+                            ("gexf", "GEXF (Gephi)…"),
                         ],
                     ),
                     (

@@ -166,6 +166,64 @@ pub fn export_graphml(path: &Path, g: &Graph) -> Result<(), String> {
     std::fs::write(path, s).map_err(|e| e.to_string())
 }
 
+/// Export as GEXF 1.3 (Gephi), with `viz` colours from the entity types and positions from `pos`.
+pub fn export_gexf(
+    path: &Path,
+    g: &Graph,
+    types: &HashMap<String, EntityType>,
+) -> Result<(), String> {
+    let mut s = String::new();
+    s.push_str(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <gexf xmlns=\"http://gexf.net/1.3\" xmlns:viz=\"http://gexf.net/1.3/viz\" version=\"1.3\">\n\
+         <meta><creator>mThreads</creator></meta>\n\
+         <graph mode=\"static\" defaultedgetype=\"directed\">\n\
+         <attributes class=\"node\">\n\
+         <attribute id=\"0\" title=\"type\" type=\"string\"/>\n\
+         <attribute id=\"1\" title=\"properties\" type=\"string\"/>\n\
+         <attribute id=\"2\" title=\"notes\" type=\"string\"/>\n\
+         </attributes>\n<nodes>\n",
+    );
+    for e in g.entities.values() {
+        let props = serde_json::to_string(&e.props).unwrap_or_default();
+        let c = types
+            .get(&e.etype)
+            .map(|t| t.color)
+            .unwrap_or([128, 128, 128]);
+        let _ = writeln!(
+            s,
+            "<node id=\"n{}\" label=\"{}\"><attvalues><attvalue for=\"0\" value=\"{}\"/><attvalue for=\"1\" value=\"{}\"/><attvalue for=\"2\" value=\"{}\"/></attvalues><viz:color r=\"{}\" g=\"{}\" b=\"{}\"/><viz:position x=\"{}\" y=\"{}\" z=\"0\"/></node>",
+            e.id,
+            xml(&e.value),
+            xml(&e.etype),
+            xml(&props),
+            xml(&e.notes),
+            c[0],
+            c[1],
+            c[2],
+            e.pos[0],
+            e.pos[1]
+        );
+    }
+    s.push_str("</nodes>\n<edges>\n");
+    for l in g.links.values() {
+        let _ = write!(
+            s,
+            "<edge id=\"e{}\" source=\"n{}\" target=\"n{}\" label=\"{}\">",
+            l.id,
+            l.from,
+            l.to,
+            xml(&l.label)
+        );
+        if let Some(c) = l.color {
+            let _ = write!(s, "<viz:color r=\"{}\" g=\"{}\" b=\"{}\"/>", c[0], c[1], c[2]);
+        }
+        s.push_str("</edge>\n");
+    }
+    s.push_str("</edges>\n</graph>\n</gexf>\n");
+    std::fs::write(path, s).map_err(|e| e.to_string())
+}
+
 fn hex(c: [u8; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
 }
@@ -406,6 +464,29 @@ pub fn read_csv(path: &Path) -> Result<(Vec<String>, Vec<Vec<String>>), String> 
 mod tests {
     use super::*;
     use crate::model::Source;
+
+    #[test]
+    fn gexf_export_parses_with_nodes_and_edges() {
+        let mut g = Graph::default();
+        let (a, _) = g.add_entity("Domain", "a&b.example", [1.5, 2.5]);
+        let (b, _) = g.add_entity("IPv4", "192.0.2.1", [0.0, 0.0]);
+        g.add_link_from(a, b, "A <record>", false, Source::default());
+        let types: HashMap<String, EntityType> = crate::model::builtin_types()
+            .into_iter()
+            .map(|t| (t.id.clone(), t))
+            .collect();
+        let path = std::env::temp_dir().join(format!("mthreads_gexf_{}.gexf", std::process::id()));
+        export_gexf(&path, &g, &types).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let doc = roxmltree::Document::parse(&text).unwrap();
+        let ns = "http://gexf.net/1.3";
+        let nodes = doc.descendants().filter(|n| n.has_tag_name((ns, "node"))).count();
+        let edges = doc.descendants().filter(|n| n.has_tag_name((ns, "edge"))).count();
+        assert_eq!(nodes, 2);
+        assert_eq!(edges, 1);
+        assert!(text.contains("label=\"a&amp;b.example\""));
+    }
 
     #[test]
     fn project_save_load_round_trip() {

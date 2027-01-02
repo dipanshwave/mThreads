@@ -162,6 +162,7 @@ Most transforms need **no API key**. Optional keys (Settings tab → Settings & 
 | Maltego graph `.mtgx` / `.mtgl` | ✅ | ✅ export |
 | Maltego config bundle `.mtz` (incl. password/AES) | ✅ entity types | – |
 | GraphML `.graphml` (Maltego, Gephi, yEd, Cytoscape) | ✅ | ✅ |
+| GEXF `.gexf` (Gephi) | – | ✅ |
 | Evidence / archive `.zip` | ✅ (finds graphs inside) | – |
 | Tables `.csv`, `.xlsx`, `.xls`, `.ods` | ✅ (column → type mapping) | ✅ `.csv`, `.xlsx` |
 | Reports | – | ✅ `.pdf`, `.html` |
