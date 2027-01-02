@@ -750,7 +750,7 @@ impl App {
             let note = if p.url.is_empty() {
                 format!("{}: {}", p.platform, p.username)
             } else {
-                format!("{} → {}", p.platform, p.url)
+                format!("{}: {}", p.platform, p.url)
             };
             ui.label(RichText::new(note).small().weak());
         }
