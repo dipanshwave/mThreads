@@ -4,6 +4,8 @@ All notable changes to mThreads are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.7] - 2027-01-02
+
 ### Added
 
 - **Every link shows where it came from**: the transform, who answered (such as `crt.sh` or `dns.google`) and when the answer was fetched, in UTC. Dates in the data itself are kept too, such as the period certificates were valid or when a page was archived, because they can be years from the time of the lookup. Hover a link or click it to see its sources. They are saved in graphs, included in CSV, Excel, HTML, PDF, GraphML and Maltego exports, and read back from GraphML and Maltego files written by mThreads. Links in older graphs say "Not recorded".
@@ -85,7 +87,8 @@ First public release.
 - Command line: `--list`, `--run`, `--machine`, `--convert`, `--table`.
 - Windows and Linux (X11/Wayland) builds, with file associations on both.
 
-[Unreleased]: https://github.com/dipanshwave/mThreads/compare/v0.2.6...HEAD
+[Unreleased]: https://github.com/dipanshwave/mThreads/compare/v0.2.7...HEAD
+[0.2.7]: https://github.com/dipanshwave/mThreads/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/dipanshwave/mThreads/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/dipanshwave/mThreads/compare/v0.2.1...v0.2.5
 [0.2.1]: https://github.com/dipanshwave/mThreads/compare/v0.2.0...v0.2.1
