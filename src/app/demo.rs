@@ -1,9 +1,10 @@
 //! Scripted demo used to record the README animation.
 //!
 //! `mthreads --record-demo <dir>` opens the normal GUI, plays a short
-//! investigation (drop a domain, run a machine, inspect the result, add a
-//! fictional person with a photo, a document and social profiles, then show
-//! the themes) and saves a PNG of the window every 100 ms.
+//! investigation (drop a domain, run a machine, see where a link came from and
+//! which entity may be shared, add a fictional person with a photo, a document
+//! and social profiles, then show the themes) and saves a PNG of the window
+//! every 100 ms.
 //! CONTRIBUTING.md shows how to turn them into a GIF. The demo uses default settings
 //! (Light theme), so your API keys and theme are not used. The person is made
 //! up and their photo is a generated cartoon avatar.
@@ -12,7 +13,8 @@ use super::*;
 use std::time::Instant;
 
 const FRAME_EVERY: Duration = Duration::from_millis(100);
-const SEED: (&str, &str) = ("Domain", "python.org");
+/// Its network has enough addresses leading to it to be flagged as possibly shared.
+const SEED: (&str, &str) = ("Domain", "wikipedia.org");
 const MACHINE: &str = "Footprint L1 (fast)";
 const PERSON: &str = "Jane Doe";
 /// Profiles typed into the Social media picker: (platform, what is typed).
@@ -68,6 +70,17 @@ impl Demo {
     }
 }
 
+/// Keep the real mouse out of the recording: hovering would highlight things at random.
+pub fn ignore_mouse(raw: &mut egui::RawInput) {
+    use egui::Event::*;
+    raw.events.retain(|e| {
+        !matches!(
+            e,
+            PointerMoved(_) | MouseMoved(_) | PointerButton { .. } | MouseWheel { .. }
+        )
+    });
+}
+
 impl App {
     /// Advance the script by one UI frame.
     pub(super) fn demo_tick(&mut self, ctx: &egui::Context) {
@@ -109,27 +122,35 @@ impl App {
                 }
                 t > 2.0 && self.jobs.running.is_empty()
             }
-            // 3: settle and fit the final layout
+            // 3: tidy up and fit the final layout
             3 if t > 0.6 => {
+                self.selected.clear();
+                self.right = RightTab::Overview;
+                self.apply_layout(LayoutKind::Organic);
                 self.fit_request = true;
                 self.show_link_labels = false; // a full graph reads better without them
-
                 true
             }
-            // 4: click an IP address to show its properties
-            4 if t > 1.6 => {
-                let pick = ["IPv4", "Website", "AS"]
-                    .iter()
-                    .find_map(|ty| self.graph.entities.values().find(|e| &e.etype == ty))
-                    .map(|e| e.id);
-                if let Some(id) = pick {
-                    self.selected = HashSet::from([id]);
-                    self.right = RightTab::Details;
-                }
+            // 4: click a link to show where it came from
+            4 if t > 1.4 => {
+                self.sel_link = self
+                    .graph
+                    .links
+                    .values()
+                    .find(|l| l.label == "A record")
+                    .map(|l| l.id);
+                self.right = RightTab::Details;
                 true
             }
-            // 5: add a person beside the graph, with a photo and a CV attached
-            5 if t > 2.2 => {
+            // 5: click the entity flagged as possibly shared
+            5 if t > 2.8 => {
+                self.sel_link = None;
+                let shared = self.graph.shared(self.settings.shared_min);
+                self.selected = shared.keys().next().copied().into_iter().collect();
+                true
+            }
+            // 6: add a person beside the graph, with a photo and a CV attached
+            6 if t > 2.2 => {
                 let dir = self
                     .demo
                     .as_ref()
@@ -157,14 +178,14 @@ impl App {
                 self.pan.y += 12.0; // room for the profiles above and the files below
                 true
             }
-            // 6: open the Social media picker
-            6 if t > 1.8 => {
+            // 7: open the Social media picker
+            7 if t > 1.8 => {
                 self.open_social_picker(ctx);
                 true
             }
-            // 7-9: type each profile into the picker and add it
-            7..=9 => {
-                let (plat, typed) = PROFILES[(step - 7) as usize];
+            // 8-10: type each profile into the picker and add it
+            8..=10 => {
+                let (plat, typed) = PROFILES[(step - 8) as usize];
                 if let Some(i) = social::PLATFORMS.iter().position(|p| p.name == plat) {
                     self.social_platform = i;
                 }
@@ -181,23 +202,23 @@ impl App {
                     false
                 }
             }
-            // 10: close the picker and look at the person's details
-            10 if t > 1.0 => {
+            // 11: close the picker and look at the person's details
+            11 if t > 1.0 => {
                 ctx.memory_mut(|m| m.close_popup());
                 true
             }
-            // 11-13: the same investigation in the Hacker and Dark themes, then the whole graph
-            11 if t > 3.0 => {
+            // 12-14: the same investigation in the Hacker and Dark themes, then the whole graph
+            12 if t > 3.0 => {
                 self.settings.theme = theme::Theme::Hacker;
                 theme::apply(ctx, self.settings.theme);
                 true
             }
-            12 if t > 2.2 => {
+            13 if t > 2.2 => {
                 self.settings.theme = theme::Theme::Dark;
                 theme::apply(ctx, self.settings.theme);
                 true
             }
-            13 if t > 2.2 => {
+            14 if t > 2.2 => {
                 self.settings.theme = theme::Theme::Light;
                 theme::apply(ctx, self.settings.theme);
                 self.selected.clear();
@@ -205,7 +226,7 @@ impl App {
                 self.fit_request = true;
                 true
             }
-            14 if t > 3.0 => {
+            15 if t > 3.0 => {
                 let frames = self.demo.as_ref().map(|d| d.frames).unwrap_or(0);
                 println!("demo: saved {frames} frames");
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);

@@ -31,7 +31,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/demo.gif" alt="mThreads demo: the Footprint L1 machine grows python.org into a graph of 53 entities, then a person gets a photo, a CV and LinkedIn, GitHub and X profiles, shown in the Light, Hacker and Dark themes" width="900">
+  <img src="docs/demo.gif" alt="mThreads demo: the Footprint L1 machine grows wikipedia.org into a graph of 38 entities, a link shows where it came from, a network that 12 entities lead to is flagged as possibly shared, then a person gets a photo, a CV and LinkedIn, GitHub and X profiles, shown in the Light, Hacker and Dark themes" width="900">
 </p>
 
 <p align="center"><sub>The person in the demo is made up, and their photo is a generated cartoon avatar.</sub></p>
