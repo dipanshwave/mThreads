@@ -275,6 +275,7 @@ fn convert(
         }
         "mtgx" | "mtgl" => formats::maltego::write_mtgx(output, &graph, &tmap)?,
         "graphml" => io::export_graphml(output, &graph)?,
+        "gexf" => io::export_gexf(output, &graph, &tmap)?,
         "xlsx" => formats::xlsx::write(output, &graph, &tmap)?,
         "csv" => io::export_entities_csv(output, &graph)?,
         "html" => io::export_html(output, &graph, &tmap, "mThreads report", s.shared_min)?,
