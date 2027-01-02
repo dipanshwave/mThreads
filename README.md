@@ -17,6 +17,7 @@
   <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg" alt="License: MIT OR Apache-2.0"></a>
   <a href="https://github.com/dipanshwave/mThreads/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22"><img src="https://img.shields.io/github/issues/dipanshwave/mThreads/good%20first%20issue?color=7057ff&label=good%20first%20issues" alt="Good first issues"></a>
   <a href="https://github.com/dipanshwave/mThreads/stargazers"><img src="https://img.shields.io/github/stars/dipanshwave/mThreads?style=social" alt="GitHub stars"></a>
+  <a href="https://buymeacoffee.com/dipanshwave"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?logo=buymeacoffee&logoColor=black" alt="Buy me a coffee"></a>
 </p>
 
 <p align="center">
