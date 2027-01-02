@@ -56,8 +56,10 @@
 | <img src="docs/screenshots/light.png" alt="Light theme: a person with a photo, a CV and three social profiles" width="300"> | <img src="docs/screenshots/dark.png" alt="Dark theme" width="300"> | <img src="docs/screenshots/hacker.png" alt="Hacker theme: black and green with monospace text" width="300"> |
 
 <p align="center">
-  <img src="docs/screenshots/overview.png" alt="The whole investigation: a domain footprint with 53 entities next to a person and their profiles" width="900">
+  <img src="docs/screenshots/overview.png" alt="A footprint of wikipedia.org with one link selected. The Details panel shows where it came from: To IP Address, A record, from dns.google, with the time it was retrieved. An amber badge marks a network that 12 entities lead to" width="900">
 </p>
+
+Every link shows **where it came from**: which lookup, who answered and when. The amber **12** marks an entity that 12 others lead to. It may be shared, so links through it don't prove a connection.
 
 Switch themes under **View → Appearance** (or the Settings tab). **Icons / Circles** next to it changes how entities are drawn.
 
@@ -77,9 +79,9 @@ Switch themes under **View → Appearance** (or the Settings tab). **Icons / Cir
 
 **macOS (Apple Silicon: M1 or newer, macOS 11 or later):** unzip `mthreads-…-macos-aarch64.zip` and drag `mThreads.app` into **Applications**. The app isn't notarized by Apple yet, so the first time you open it macOS says it "could not verify" mThreads. Click **Done**, then open **System Settings → Privacy & Security**, scroll down to the message about mThreads and click **Open Anyway**. You only need to do this once. (Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/mThreads.app`.) On an Intel Mac, build from source.
 
-| mThreads on a Mac | Hacker theme | The first-launch message: click **Done** |
+| A possibly shared entity, flagged | Where a link came from | The first-launch message: click **Done** |
 |---|---|---|
-| <img src="docs/screenshots/macos-graph.png" alt="mThreads on macOS in the Light theme, with a domain footprint of 53 entities" width="300"> | <img src="docs/screenshots/macos-person.png" alt="mThreads on macOS in the Hacker theme, showing a made-up person with a photo and social profiles" width="300"> | <img src="docs/screenshots/macos-first-launch.png" alt="macOS message: mThreads Not Opened. Apple could not verify mThreads is free of malware. Buttons: Move to Trash, Done" width="300"> |
+| <img src="docs/screenshots/macos-shared.png" alt="mThreads on a Mac: a network that 12 entities lead to is selected, with a warning that it may be shared" width="300"> | <img src="docs/screenshots/macos-source.png" alt="mThreads on a Mac: a selected link shows its transform, source and retrieval time" width="300"> | <img src="docs/screenshots/macos-first-launch.png" alt="macOS message: mThreads Not Opened. Apple could not verify mThreads is free of malware. Buttons: Move to Trash, Done" width="300"> |
 
 **Linux:**
 
