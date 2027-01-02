@@ -133,12 +133,13 @@ mthreads --machine "Footprint L1 (fast)" Domain example.com recon.mthx
 | **Entities** | 27 built-in types (Domain, DNS Name, MX/NS, IPv4/IPv6, Netblock, AS, URL, Website, Port, Technology, Person, Alias, Email, Phone, Social Profile, Image, Video, Organization, Location, CVE, Hash, Crypto Wallet, Phrase, Document, Hashtag), each with its own icon, plus your own custom types |
 | **Files & photos** | Add real documents, images and videos (button, right-click, or drag onto an entity). They become linked entities with path, size, date and SHA-256. A person's photo shows on the graph, images show thumbnails, documents get a PDF/DOCX/… badge |
 | **Social media** | Link a person to LinkedIn, Instagram, Facebook, X, TikTok, YouTube, GitHub, Reddit, Telegram, WhatsApp, Snapchat, Threads, Bluesky and more: type a username or paste a link. Profiles get a platform badge and open in your browser |
+| **Sources** | Every link records the transform, who answered, when it was fetched (UTC) and any dates in the data itself, e.g. how long certificates were valid. Hover or click a link to see them; all exports include them |
 | **Look** | Ribbon toolbar, Dark / Light / Hacker themes, icon or circle entities |
 | **Transforms** | 70 built-in transforms in 10 categories (see below), plus **local transforms**: your own scripts in any language |
 | **Machines** | 9 built-in transform chains (Footprint L1/L2/L3, Company Stalker, Email Investigation, Username Hunt, Website/IP Intelligence, Person Recon), plus an editor for your own |
 | **Views** | Graph view, Entity list (sortable table), bubble views (size by links / incoming / outgoing / weight), **collections** (groups similar entities into one node), show/hide by type |
 | **Layouts** | Organic (force-directed), Hierarchical, Circular, Block (by type), Centrality, lock layout, auto re-layout |
-| **Analysis** | Investigate tab (ranks entities by closeness and shared neighbours), shortest path, select parents/children/neighbours/leaves/type, merge entities, search |
+| **Analysis** | Investigate tab (ranks entities by closeness and shared neighbours), shortest path, select parents/children/neighbours/leaves/type, merge entities, search. Entities that many different things lead to, such as shared hosting IPs, are flagged so they aren't mistaken for a real connection |
 | **Files** | See below |
 
 ### Transform categories
@@ -179,7 +180,7 @@ Examples: `mthreads --run dns.to_mx Domain github.com`, `mthreads --machine "Foo
 Transforms → Local transforms (your own scripts)…. Give a command and arguments (placeholders `{value}`, `{type}`, `{props}`; also env vars `MTHREADS_VALUE`, `MTHREADS_TYPE`, `MTHREADS_PROPS`). The program prints one result per line, either:
 ```
 EmailAddress|someone@example.com|Found in breach
-{"type":"Person","value":"Jane Doe","label":"Owner","props":{"source":"my-db"}}
+{"type":"Person","value":"Jane Doe","label":"Owner","source":"my-db","date":"2021-05","props":{"role":"CEO"}}
 ```
 See [docs/ADDING_A_TRANSFORM.md](docs/ADDING_A_TRANSFORM.md#no-rust-local-transforms) for details.
 

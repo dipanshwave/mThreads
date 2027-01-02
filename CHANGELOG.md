@@ -4,6 +4,16 @@ All notable changes to mThreads are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- **Every link shows where it came from**: the transform, who answered (such as `crt.sh` or `dns.google`) and when the answer was fetched, in UTC. Dates in the data itself are kept too, such as the period certificates were valid or when a page was archived, because they can be years from the time of the lookup. Hover a link or click it to see its sources. They are saved in graphs, included in CSV, Excel, HTML, PDF, GraphML and Maltego exports, and read back from GraphML and Maltego files written by mThreads. Links in older graphs say "Not recorded".
+- **Shared entities are flagged**: an amber badge marks entities that 10 or more different things lead to, such as a hosting provider's IP address, since they can make unrelated domains look connected. Host names under one domain count once. They are listed in the Overview tab and in reports, and Shortest path warns when it runs through one. Change the number, or turn it off, in Settings.
+- Local transforms can report a `source` and a `date` for each result.
+
+### Fixed
+
+- Merging entities dropped the properties of their links.
+
 ## [0.2.6] - 2027-01-02
 
 ### Fixed

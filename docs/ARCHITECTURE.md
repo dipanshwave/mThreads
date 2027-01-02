@@ -39,6 +39,8 @@ src/
 - **`Graph`** holds `entities: BTreeMap<Id, Entity>` and `links: BTreeMap<Id, Link>`.
 - An **entity** is unique by *(type, normalised value)*. `Graph::add_entity` returns the existing id if a matching entity already exists, so transform results merge into the graph automatically.
 - A **link** is unique by *(from, to)*. Adding a second link between the same pair appends its label (`"A record, Passive DNS"`) instead of creating a duplicate edge.
+- A link's **`sources`** say where it came from: transform, answering host, first and last fetch time (UTC) and dates in the data. `run_one` collects them through `Ctx`, which remembers when a cached answer was fetched. Use `add_link_from` for new links.
+- **`Graph::shared(min)`** finds entities that many different things lead to, which may be shared infrastructure.
 - **Entity types** are plain data (`EntityType { id, name, category, color, glyph }`). Users can add their own in the GUI, and unknown types in imported files become new types.
 
 ## Transforms (`transforms/`)

@@ -4806,6 +4806,17 @@ impl App {
                 .filter(|e| !e.notes.is_empty())
                 .count()
         ));
+        let mut shared: Vec<(Id, usize)> = self
+            .graph
+            .shared(self.settings.shared_min)
+            .into_iter()
+            .collect();
+        if !shared.is_empty() {
+            ui.label(
+                RichText::new(format!("{} possibly shared (listed below)", shared.len()))
+                    .color(theme::WARN),
+            );
+        }
         ui.separator();
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for e in self.graph.entities.values() {
@@ -4837,11 +4848,6 @@ impl App {
                 }
             });
         let mut pick = None;
-        let mut shared: Vec<(Id, usize)> = self
-            .graph
-            .shared(self.settings.shared_min)
-            .into_iter()
-            .collect();
         if !shared.is_empty() {
             shared.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
             ui.separator();
