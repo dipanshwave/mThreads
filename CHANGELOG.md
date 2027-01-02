@@ -4,6 +4,8 @@ All notable changes to mThreads are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.6] - 2027-01-02
+
 ### Fixed
 
 - On a computer set to light mode, mThreads started with the wrong look: the theme chosen in mThreads was ignored, and scroll bars could still cover the **+** buttons. The chosen theme is now used whatever the system setting is.
@@ -73,7 +75,8 @@ First public release.
 - Command line: `--list`, `--run`, `--machine`, `--convert`, `--table`.
 - Windows and Linux (X11/Wayland) builds, with file associations on both.
 
-[Unreleased]: https://github.com/dipanshwave/mThreads/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/dipanshwave/mThreads/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/dipanshwave/mThreads/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/dipanshwave/mThreads/compare/v0.2.1...v0.2.5
 [0.2.1]: https://github.com/dipanshwave/mThreads/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/dipanshwave/mThreads/compare/v0.1.1...v0.2.0
