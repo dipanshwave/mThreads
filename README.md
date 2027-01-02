@@ -65,11 +65,11 @@ Switch themes under **View → Appearance** (or the Settings tab). **Icons / Cir
 
 ### Download a release
 
-| Your system | Download (v0.2.5) | Checksum |
+| Your system | Download (v0.2.6) | Checksum |
 |---|---|---|
-| **Windows** 10 or 11, 64-bit | [**Windows .zip, 8.5 MB**](https://github.com/dipanshwave/mThreads/releases/download/v0.2.5/mthreads-v0.2.5-windows-x86_64.zip) | [SHA-256](https://github.com/dipanshwave/mThreads/releases/download/v0.2.5/mthreads-v0.2.5-windows-x86_64.zip.sha256) |
-| **macOS** 11 or later, Apple Silicon (M1 or newer) | [**macOS .zip, 7 MB**](https://github.com/dipanshwave/mThreads/releases/download/v0.2.5/mthreads-v0.2.5-macos-aarch64.zip) | [SHA-256](https://github.com/dipanshwave/mThreads/releases/download/v0.2.5/mthreads-v0.2.5-macos-aarch64.zip.sha256) |
-| **Linux** 64-bit (x86_64) | [**Linux .tar.gz, 10.6 MB**](https://github.com/dipanshwave/mThreads/releases/download/v0.2.5/mthreads-v0.2.5-linux-x86_64.tar.gz) | [SHA-256](https://github.com/dipanshwave/mThreads/releases/download/v0.2.5/mthreads-v0.2.5-linux-x86_64.tar.gz.sha256) |
+| **Windows** 10 or 11, 64-bit | [**Windows .zip, 8.5 MB**](https://github.com/dipanshwave/mThreads/releases/download/v0.2.6/mthreads-v0.2.6-windows-x86_64.zip) | [SHA-256](https://github.com/dipanshwave/mThreads/releases/download/v0.2.6/mthreads-v0.2.6-windows-x86_64.zip.sha256) |
+| **macOS** 11 or later, Apple Silicon (M1 or newer) | [**macOS .zip, 7 MB**](https://github.com/dipanshwave/mThreads/releases/download/v0.2.6/mthreads-v0.2.6-macos-aarch64.zip) | [SHA-256](https://github.com/dipanshwave/mThreads/releases/download/v0.2.6/mthreads-v0.2.6-macos-aarch64.zip.sha256) |
+| **Linux** 64-bit (x86_64) | [**Linux .tar.gz, 10.6 MB**](https://github.com/dipanshwave/mThreads/releases/download/v0.2.6/mthreads-v0.2.6-linux-x86_64.tar.gz) | [SHA-256](https://github.com/dipanshwave/mThreads/releases/download/v0.2.6/mthreads-v0.2.6-linux-x86_64.tar.gz.sha256) |
 
 **[Latest release](https://github.com/dipanshwave/mThreads/releases/latest)** (always the newest version, with release notes) · [All releases](https://github.com/dipanshwave/mThreads/releases)
 
