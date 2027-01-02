@@ -4,6 +4,11 @@ All notable changes to mThreads are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- On a computer set to light mode, mThreads started with the wrong look: the theme chosen in mThreads was ignored, and scroll bars could still cover the **+** buttons. The chosen theme is now used whatever the system setting is.
+- The social media picker showed an empty box between the platform and the profile link.
+
 ## [0.2.5] - 2027-01-02
 
 ### Added

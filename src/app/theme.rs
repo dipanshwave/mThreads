@@ -264,6 +264,13 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
     } else {
         (13.5, 11.0)
     };
+    // egui keeps one style for dark and one for light, and follows the system unless told
+    // otherwise. Pick the matching one, or a light system would show egui's plain light style.
+    ctx.set_theme(if theme.is_dark() {
+        egui::Theme::Dark
+    } else {
+        egui::Theme::Light
+    });
     ctx.style_mut(|s| {
         s.visuals = v;
         let sp = &mut s.spacing;
@@ -350,4 +357,30 @@ pub fn caption(ui: &mut egui::Ui, text: &str) {
             .strong()
             .color(ui.visuals().weak_text_color()),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The system's light or dark mode is only known once the first frame starts, after the
+    /// theme was applied. It must not replace the theme chosen in mThreads.
+    #[test]
+    fn chosen_theme_survives_system_mode() {
+        for system in [egui::Theme::Light, egui::Theme::Dark] {
+            for theme in [Theme::Light, Theme::Dark, Theme::Hacker] {
+                let ctx = egui::Context::default();
+                apply(&ctx, theme);
+                let input = egui::RawInput {
+                    system_theme: Some(system),
+                    ..Default::default()
+                };
+                let _ = ctx.run(input, |_| {});
+                let style = ctx.style();
+                let case = format!("{} on a {system:?} system", theme.name());
+                assert_eq!(style.visuals.dark_mode, theme.is_dark(), "{case}");
+                assert!(!style.spacing.scroll.floating, "{case}: scroll bars");
+            }
+        }
+    }
 }
