@@ -6,7 +6,7 @@ use std::path::PathBuf;
 /// A user-defined transform that runs a local program (like Maltego "local transforms").
 /// Placeholders in `args`: {value}, {type}, {props} (JSON).
 /// The program prints one result per line: `Type|Value|Link label` or a JSON object
-/// `{"type":"..","value":"..","label":"..","props":{..}}`.
+/// `{"type":"..","value":"..","label":"..","source":"..","date":"..","props":{..}}`.
 #[derive(Clone, Serialize, Deserialize, Default, PartialEq, Debug)]
 #[serde(default)]
 pub struct LocalTransform {
@@ -78,6 +78,8 @@ pub struct Settings {
     pub dark_mode: bool,
     pub auto_layout: bool,
     pub lock_layout: bool,
+    /// Flag entities that at least this many different things lead to (see `Graph::shared`).
+    pub shared_min: usize,
 }
 
 const COMMON: &str = "www, mail, webmail, smtp, pop, imap, ftp, vpn, remote, portal, api, dev, staging, test, beta, admin, blog, shop, store, cdn, static, assets, img, m, mobile, app, apps, login, sso, auth, git, gitlab, jenkins, jira, confluence, wiki, docs, support, help, status, ns1, ns2, mx, mx1, owa, autodiscover, exchange, intranet, extranet, cloud, db, sql, backup, files, download, media, news, forum, crm, erp, hr, pay, billing, secure, gateway, proxy, monitor, grafana, kibana";
@@ -103,6 +105,7 @@ impl Default for Settings {
             dark_mode: true,
             auto_layout: false,
             lock_layout: false,
+            shared_min: 10,
         }
     }
 }

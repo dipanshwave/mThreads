@@ -446,7 +446,16 @@ pub fn wayback(ctx: &Ctx, e: &Snap) -> R {
         if orig.is_empty() || is_asset(&orig) {
             continue;
         }
-        out.push(Out::new("URL", orig, "Archived").p("archived_at", ts));
+        // the archive's timestamps look like 20190312140506
+        let seen = match (ts.get(..4), ts.get(4..6), ts.get(6..8)) {
+            (Some(y), Some(m), Some(d)) => format!("archived {y}-{m}-{d}"),
+            _ => String::new(),
+        };
+        out.push(
+            Out::new("URL", orig, "Archived")
+                .p("archived_at", ts)
+                .dated(seen),
+        );
     }
     Ok(out)
 }

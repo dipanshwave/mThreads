@@ -66,6 +66,23 @@ fn winansi(c: char) -> Option<u32> {
     })
 }
 
+/// Break text into lines of at most `max` characters, between words.
+fn wrap(s: &str, max: usize) -> Vec<String> {
+    let mut rows = vec![String::new()];
+    for word in s.split_whitespace() {
+        let row = rows.last_mut().unwrap();
+        if !row.is_empty() && row.chars().count() + 1 + word.chars().count() > max {
+            rows.push(word.to_string());
+        } else {
+            if !row.is_empty() {
+                row.push(' ');
+            }
+            row.push_str(word);
+        }
+    }
+    rows
+}
+
 fn trunc(s: &str, n: usize) -> String {
     if s.chars().count() > n {
         format!(
@@ -113,6 +130,7 @@ pub fn write(
     g: &Graph,
     types: &HashMap<String, EntityType>,
     image: Option<(Vec<u8>, u32, u32)>,
+    shared_min: usize,
 ) -> Result<(), String> {
     let tname = |t: &str| {
         types
@@ -191,6 +209,33 @@ pub fn write(
         p.y -= 8.0;
     }
 
+    // ---- shared entities ----
+    let shared = g.shared(shared_min);
+    if !shared.is_empty() {
+        if p.y < M + 90.0 {
+            pages.push(std::mem::replace(&mut p, Page::new()));
+        }
+        p.line(14.0, true, "Shared entities");
+        for row in wrap(crate::io::SHARED_NOTE, 115) {
+            p.line(8.5, false, &row);
+        }
+        for (id, n) in &shared {
+            if p.y < M + 20.0 {
+                pages.push(std::mem::replace(&mut p, Page::new()));
+            }
+            let e = &g.entities[id];
+            p.line(
+                9.0,
+                false,
+                &trunc(
+                    &format!("{} - {} ({n} links)", tname(&e.etype), e.value),
+                    115,
+                ),
+            );
+        }
+        p.y -= 8.0;
+    }
+
     // ---- entities by type ----
     let mut by_type: BTreeMap<String, Vec<&crate::model::Entity>> = BTreeMap::new();
     for e in g.entities.values() {
@@ -230,7 +275,8 @@ pub fn write(
         let (Some(a), Some(b)) = (g.entities.get(&l.from), g.entities.get(&l.to)) else {
             continue;
         };
-        if p.y < M + 20.0 {
+        // keep a link and its sources on one page
+        if p.y < M + 20.0 + 10.0 * l.sources.len().min(8) as f32 {
             pages.push(std::mem::replace(&mut p, Page::new()));
         }
         let rel = if l.label.is_empty() {
@@ -243,6 +289,9 @@ pub fn write(
             false,
             &trunc(&format!("{} -> {}{}", a.value, b.value, rel), 125),
         );
+        for s in l.sources.iter().take(8) {
+            p.line(7.5, false, &trunc(&format!("      {}", s.describe()), 140));
+        }
     }
     pages.push(p);
 

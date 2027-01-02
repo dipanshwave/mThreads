@@ -1,6 +1,6 @@
 //! Save/load, import and export (CSV, GraphML, SVG, HTML report).
 
-use crate::model::{EntityType, Graph, BOOKMARKS};
+use crate::model::{EntityType, Graph, Link, BOOKMARKS};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
@@ -75,28 +75,30 @@ pub fn export_entities_csv(path: &Path, g: &Graph) -> Result<(), String> {
 
 pub fn export_links_csv(path: &Path, g: &Graph) -> Result<(), String> {
     let mut w = csv::Writer::from_path(path).map_err(|e| e.to_string())?;
-    w.write_record([
+    let mut head = vec![
         "from_type",
         "from_value",
         "label",
         "to_type",
         "to_value",
         "manual",
-    ])
-    .map_err(|e| e.to_string())?;
+    ];
+    head.extend(Link::SOURCE_COLUMNS);
+    w.write_record(head).map_err(|e| e.to_string())?;
     for l in g.links.values() {
         let (Some(a), Some(b)) = (g.entities.get(&l.from), g.entities.get(&l.to)) else {
             continue;
         };
-        w.write_record([
-            &a.etype,
-            &a.value,
-            &l.label,
-            &b.etype,
-            &b.value,
-            &l.manual.to_string(),
-        ])
-        .map_err(|e| e.to_string())?;
+        let mut row = vec![
+            a.etype.clone(),
+            a.value.clone(),
+            l.label.clone(),
+            b.etype.clone(),
+            b.value.clone(),
+            l.manual.to_string(),
+        ];
+        row.extend(l.source_cells());
+        w.write_record(row).map_err(|e| e.to_string())?;
     }
     w.flush().map_err(|e| e.to_string())
 }
@@ -120,6 +122,11 @@ pub fn export_graphml(path: &Path, g: &Graph) -> Result<(), String> {
         ("x", "x", "node"),
         ("y", "y", "node"),
         ("label", "label", "edge"),
+        ("sources", "sources", "edge"),
+        ("source", "source", "edge"),
+        ("via", "via", "edge"),
+        ("retrieved_utc", "retrieved_utc", "edge"),
+        ("dates_in_data", "dates_in_data", "edge"),
     ] {
         let _ = writeln!(
             s,
@@ -137,11 +144,23 @@ pub fn export_graphml(path: &Path, g: &Graph) -> Result<(), String> {
         );
     }
     for l in g.links.values() {
-        let _ = writeln!(
+        let _ = write!(
             s,
-            "    <edge id=\"e{}\" source=\"n{}\" target=\"n{}\"><data key=\"label\">{}</data></edge>",
-            l.id, l.from, l.to, xml(&l.label)
+            "    <edge id=\"e{}\" source=\"n{}\" target=\"n{}\"><data key=\"label\">{}</data>",
+            l.id,
+            l.from,
+            l.to,
+            xml(&l.label)
         );
+        if !l.sources.is_empty() {
+            // the full record for mThreads, and readable columns for other programs
+            let json = serde_json::to_string(&l.sources).unwrap_or_default();
+            let _ = write!(s, "<data key=\"sources\">{}</data>", xml(&json));
+            for (k, v) in Link::SOURCE_COLUMNS.iter().zip(l.source_cells()) {
+                let _ = write!(s, "<data key=\"{k}\">{}</data>", xml(&v));
+            }
+        }
+        s.push_str("</edge>\n");
     }
     s.push_str("  </graph>\n</graphml>\n");
     std::fs::write(path, s).map_err(|e| e.to_string())
@@ -242,11 +261,15 @@ pub fn export_svg(
     std::fs::write(path, svg(g, types, dark)).map_err(|e| e.to_string())
 }
 
+/// Shown wherever entities flagged by [`Graph::shared`] are listed.
+pub const SHARED_NOTE: &str = "Many different things lead to these entities. If they are shared, such as a hosting provider's IP address, a CDN or a large mail server, links through them do not show that the entities are related.";
+
 pub fn export_html(
     path: &Path,
     g: &Graph,
     types: &HashMap<String, EntityType>,
     title: &str,
+    shared_min: usize,
 ) -> Result<(), String> {
     let mut by_type: BTreeMap<String, Vec<&crate::model::Entity>> = BTreeMap::new();
     for e in g.entities.values() {
@@ -296,6 +319,25 @@ th{{background:#f3f4f6}} .graph{{border:1px solid #ddd;overflow:auto;max-height:
         }
         s.push_str("</table>");
     }
+    let shared = g.shared(shared_min);
+    if !shared.is_empty() {
+        let _ = write!(
+            s,
+            "<h2>Shared entities</h2><p>{}</p><table><tr><th>Type</th><th>Value</th><th>Linked to</th></tr>",
+            SHARED_NOTE
+        );
+        for (id, n) in &shared {
+            let e = &g.entities[id];
+            let _ = write!(
+                s,
+                "<tr><td>{}</td><td>{}</td><td>{} different entities</td></tr>",
+                xml(&type_name(types, &e.etype)),
+                xml(&e.value),
+                n
+            );
+        }
+        s.push_str("</table>");
+    }
     s.push_str("<h2>Entities</h2>");
     for (t, mut v) in by_type {
         v.sort_by_key(|e| e.value.to_lowercase());
@@ -322,19 +364,20 @@ th{{background:#f3f4f6}} .graph{{border:1px solid #ddd;overflow:auto;max-height:
         }
         s.push_str("</table>");
     }
-    s.push_str("<h2>Links</h2><table><tr><th>From</th><th>Relationship</th><th>To</th></tr>");
+    s.push_str("<h2>Links</h2><table><tr><th>From</th><th>Relationship</th><th>To</th><th>Source</th></tr>");
     for l in g.links.values() {
         let (Some(a), Some(b)) = (g.entities.get(&l.from), g.entities.get(&l.to)) else {
             continue;
         };
         let _ = write!(
             s,
-            "<tr><td>{} <small>({})</small></td><td>{}</td><td>{} <small>({})</small></td></tr>",
+            "<tr><td>{} <small>({})</small></td><td>{}</td><td>{} <small>({})</small></td><td class=\"props\">{}</td></tr>",
             xml(&a.value),
             xml(&type_name(types, &a.etype)),
             xml(&l.label),
             xml(&b.value),
-            xml(&type_name(types, &b.etype))
+            xml(&type_name(types, &b.etype)),
+            xml(&l.sources_text())
         );
     }
     s.push_str("</table></body></html>");
@@ -362,13 +405,21 @@ pub fn read_csv(path: &Path) -> Result<(Vec<String>, Vec<Vec<String>>), String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Source;
 
     #[test]
     fn project_save_load_round_trip() {
         let mut g = Graph::default();
         let (a, _) = g.add_entity("Domain", "example.com", [1.0, 2.0]);
         let (b, _) = g.add_entity("IPv4", "192.0.2.1", [0.0, 0.0]);
-        g.add_link(a, b, "A record", false);
+        let source = Source {
+            name: "To IP Address [DNS]".into(),
+            via: "dns.google".into(),
+            first: "2026-12-01T10:00:00Z".into(),
+            last: "2027-01-02T02:07:14Z".into(),
+            ..Default::default()
+        };
+        g.add_link_from(a, b, "A record", false, source);
         let p = Project {
             app: "mThreads".into(),
             version: 1,
@@ -382,8 +433,58 @@ mod tests {
         let back = load(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!(back.graph.entities.len(), 2);
-        assert_eq!(back.graph.links.len(), 1);
+        assert_eq!(back.graph.links, p.graph.links);
         assert_eq!(back.pan, [3.0, 4.0]);
+    }
+
+    #[test]
+    fn graphs_without_sources_still_open() {
+        let link: Link =
+            serde_json::from_str(r#"{"id":3,"from":1,"to":2,"label":"A record"}"#).unwrap();
+        assert!(link.sources.is_empty());
+        assert_eq!(link.sources_text(), "Source not recorded");
+        assert_eq!(link.source_cells(), ["", "", "", ""]);
+    }
+
+    #[test]
+    fn link_exports_include_sources() {
+        let mut g = Graph::default();
+        let (a, _) = g.add_entity("Domain", "example.com", [0.0, 0.0]);
+        let (b, _) = g.add_entity("DNSName", "www.example.com", [0.0, 0.0]);
+        let source = Source {
+            name: "Certificates".into(),
+            via: "crt.sh".into(),
+            first: "2027-01-02T02:07:14Z".into(),
+            last: "2027-01-02T02:07:14Z".into(),
+            observed: "certificates valid 2019-01-02 to 2020-01-02".into(),
+            ..Default::default()
+        };
+        g.add_link_from(a, b, "Certificate", false, source);
+        let base = std::env::temp_dir().join(format!("mthreads_links_{}", std::process::id()));
+        let (csv, html, graphml) = (
+            base.with_extension("csv"),
+            base.with_extension("html"),
+            base.with_extension("graphml"),
+        );
+        export_links_csv(&csv, &g).unwrap();
+        export_html(&html, &g, &HashMap::new(), "t", 1).unwrap();
+        export_graphml(&graphml, &g).unwrap();
+        let read = |p: &Path| {
+            let t = std::fs::read_to_string(p).unwrap();
+            let _ = std::fs::remove_file(p);
+            t
+        };
+        let t = read(&csv);
+        assert!(t.contains("Certificates,crt.sh,2027-01-02T02:07:14Z,certificates valid 2019"));
+        let t = read(&html);
+        assert!(t.contains("via crt.sh, retrieved 2027-01-02 02:07:14 UTC, certificates valid"));
+        assert!(t.contains("<h2>Shared entities</h2>"));
+        let back = crate::formats::maltego::read_graphml(&read(&graphml), &Default::default());
+        let back = back.unwrap().graph;
+        assert_eq!(
+            back.links.values().next().unwrap().sources,
+            g.links.values().next().unwrap().sources
+        );
     }
 
     #[test]

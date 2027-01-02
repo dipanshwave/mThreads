@@ -1,7 +1,7 @@
 //! Background execution of transforms and machines.
 
 use crate::machines::Machine;
-use crate::transforms::{run_one, Ctx, Out, Snap, TransformInfo};
+use crate::transforms::{run_one, Ctx, Origin, Out, Snap, TransformInfo};
 use eframe::egui;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,6 +13,7 @@ pub enum Msg {
     Result {
         src: (String, String),
         outs: Vec<Out>,
+        origin: Origin,
     },
     Log(String),
     Done(u64),
@@ -60,7 +61,7 @@ pub struct Jobs {
 fn exec(ctx: &Ctx, t: &TransformInfo, e: &Snap, tx: &Sender<Msg>) -> Vec<Out> {
     let start = Instant::now();
     match run_one(ctx, t, e) {
-        Ok(outs) => {
+        Ok((outs, origin)) => {
             let n = outs
                 .iter()
                 .filter(|o| !(o.etype == e.etype && o.value.eq_ignore_ascii_case(&e.value)))
@@ -76,6 +77,7 @@ fn exec(ctx: &Ctx, t: &TransformInfo, e: &Snap, tx: &Sender<Msg>) -> Vec<Out> {
             let _ = tx.send(Msg::Result {
                 src: (e.etype.clone(), e.value.clone()),
                 outs: outs.clone(),
+                origin,
             });
             outs
         }

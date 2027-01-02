@@ -2,7 +2,7 @@
 
 use super::{enc, Ctx, Out, Snap};
 use crate::extract::{host_of, registrable};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::Mutex;
 
@@ -255,24 +255,53 @@ pub fn common(ctx: &Ctx, e: &Snap) -> R {
 pub fn crtsh(ctx: &Ctx, e: &Snap) -> R {
     let d = host_of(&e.etype, &e.value);
     let url = format!("https://crt.sh/?q={}&output=json", enc(&format!("%.{}", d)));
-    let v = ctx.json(&url, &[])?;
+    Ok(parse_crtsh(&ctx.json(&url, &[])?, &d))
+}
+
+/// Names in certificates for hosts under `d`. A name can be in many certificates over the
+/// years, so each result carries the whole period they cover.
+fn parse_crtsh(v: &serde_json::Value, d: &str) -> Vec<Out> {
     let suffix = format!(".{}", d);
-    let mut seen = HashSet::new();
-    let mut out = vec![];
-    for c in v.as_array().cloned().unwrap_or_default() {
-        let issuer = c["issuer_name"].as_str().unwrap_or("").to_string();
+    let day =
+        |x: &serde_json::Value| -> String { x.as_str().unwrap_or("").chars().take(10).collect() };
+    let mut index: HashMap<String, usize> = HashMap::new();
+    let mut found: Vec<(Out, String, String)> = vec![];
+    for c in v.as_array().into_iter().flatten() {
+        let (from, to) = (day(&c["not_before"]), day(&c["not_after"]));
         for n in c["name_value"].as_str().unwrap_or("").lines() {
             let n = n.trim().trim_start_matches("*.").to_lowercase();
-            if (n.ends_with(&suffix) || n == d)
-                && n != d
-                && !n.contains('@')
-                && seen.insert(n.clone())
-            {
-                out.push(Out::new("DNSName", n, "Certificate").p("cert_issuer", issuer.clone()));
+            if !n.ends_with(&suffix) || n.contains('@') {
+                continue;
+            }
+            match index.get(&n) {
+                Some(&i) => {
+                    let (_, a, b) = &mut found[i];
+                    if !from.is_empty() && (a.is_empty() || from < *a) {
+                        *a = from.clone();
+                    }
+                    if to > *b {
+                        *b = to.clone();
+                    }
+                }
+                None => {
+                    index.insert(n.clone(), found.len());
+                    let o = Out::new("DNSName", n, "Certificate")
+                        .p("cert_issuer", c["issuer_name"].as_str().unwrap_or(""));
+                    found.push((o, from.clone(), to.clone()));
+                }
             }
         }
     }
-    Ok(out)
+    found
+        .into_iter()
+        .map(|(o, a, b)| {
+            if a.is_empty() || b.is_empty() {
+                o
+            } else {
+                o.dated(format!("certificates valid {a} to {b}"))
+            }
+        })
+        .collect()
 }
 
 pub fn to_domain(_ctx: &Ctx, e: &Snap) -> R {
@@ -326,4 +355,28 @@ pub fn url_parts(_ctx: &Ctx, e: &Snap) -> R {
         v.push(Out::new("Website", h.to_lowercase(), "Hosted on"));
     }
     Ok(v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn certificate_names_carry_the_period_they_were_valid() {
+        let v = serde_json::json!([
+            {"issuer_name": "CA 1", "name_value": "example.com\n*.shop.example.com",
+             "not_before": "2023-05-01T00:00:00", "not_after": "2023-07-30T23:59:59"},
+            {"issuer_name": "CA 2", "name_value": "shop.example.com\nother.test",
+             "not_before": "2019-01-02T00:00:00", "not_after": "2020-01-02T00:00:00"},
+            {"issuer_name": "CA 3", "name_value": "undated.example.com"}
+        ]);
+        let out = parse_crtsh(&v, "example.com");
+        let names: Vec<&str> = out.iter().map(|o| o.value.as_str()).collect();
+        assert_eq!(names, ["shop.example.com", "undated.example.com"]);
+        assert_eq!(
+            out[0].observed,
+            "certificates valid 2019-01-02 to 2023-07-30"
+        );
+        assert_eq!(out[1].observed, "");
+    }
 }

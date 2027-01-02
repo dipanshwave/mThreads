@@ -109,7 +109,9 @@ pub fn parse_output(stdout: &str) -> Vec<Out> {
                     v["type"].as_str().unwrap_or("Phrase"),
                     v["value"].as_str().unwrap_or(""),
                     v["label"].as_str().unwrap_or(""),
-                );
+                )
+                .via(v["source"].as_str().unwrap_or(""))
+                .dated(v["date"].as_str().unwrap_or(""));
                 if let Some(m) = v["props"].as_object() {
                     for (k, val) in m {
                         o = o.p(
@@ -146,7 +148,7 @@ mod tests {
 
     #[test]
     fn parses_pipe_and_json_output() {
-        let out = parse_output("EmailAddress|a@b.com|Found\n{\"type\":\"Person\",\"value\":\"Jane\",\"label\":\"Owner\",\"props\":{\"k\":\"v\",\"n\":3}}\nexample.com\n");
+        let out = parse_output("EmailAddress|a@b.com|Found\n{\"type\":\"Person\",\"value\":\"Jane\",\"label\":\"Owner\",\"source\":\"my-db\",\"date\":\"2021-05\",\"props\":{\"k\":\"v\",\"n\":3}}\nexample.com\n");
         assert_eq!(out.len(), 3);
         assert_eq!(
             (
@@ -157,6 +159,10 @@ mod tests {
             ("EmailAddress", "a@b.com", "Found")
         );
         assert_eq!(out[1].etype, "Person");
+        assert_eq!(
+            (out[1].via.as_str(), out[1].observed.as_str()),
+            ("my-db", "2021-05")
+        );
         assert!(out[1].props.contains(&("n".to_string(), "3".to_string())));
         assert_eq!(out[2].etype, "Domain"); // auto-detected
     }

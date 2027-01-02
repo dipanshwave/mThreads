@@ -2,7 +2,10 @@
 
 use super::{Imported, PASSWORD_REQUIRED};
 use crate::io::xml;
-use crate::model::{EntityType, Graph, Id, BOOKMARKS};
+use crate::model::{EntityType, Graph, Id, Source, BOOKMARKS};
+
+/// Link property holding the full source records, so mThreads can read them back.
+const SOURCES_PROP: &str = "mthreads.sources";
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Cursor, Read, Seek, Write};
 use std::path::Path;
@@ -346,6 +349,7 @@ pub fn read_graphml(xml_text: &str, known_types: &HashSet<String>) -> Result<Imp
         };
         let mut label = String::new();
         let mut manual = false;
+        let mut sources: Vec<Source> = vec![];
         if let Some(ml) = edge
             .descendants()
             .find(|n| n.is_element() && local(n) == "MaltegoLink")
@@ -360,7 +364,9 @@ pub fn read_graphml(xml_text: &str, known_types: &HashSet<String>) -> Result<Imp
             {
                 let pname = p.attribute("name").unwrap_or("").to_lowercase();
                 let v = child_text(&p, "Value").unwrap_or_default();
-                if !v.is_empty()
+                if pname == SOURCES_PROP {
+                    sources = serde_json::from_str(&v).unwrap_or_default();
+                } else if !v.is_empty()
                     && label.is_empty()
                     && (pname.contains("label")
                         || pname == "maltego.link.manual.type"
@@ -378,11 +384,17 @@ pub fn read_graphml(xml_text: &str, known_types: &HashSet<String>) -> Result<Imp
                 let name = keys.get(k).cloned().unwrap_or_default().to_lowercase();
                 if name == "label" || name == "relationship" || name == "type" {
                     label = d.text().unwrap_or("").trim().to_string();
+                } else if name == "sources" {
+                    // written by mThreads; anything else under this name is ignored
+                    sources = serde_json::from_str(d.text().unwrap_or("")).unwrap_or_default();
                 }
             }
         }
-        if g.add_link(a, b, &label, manual).is_some() {
+        if let Some(id) = g.add_link(a, b, &label, manual) {
             links += 1;
+            for s in sources {
+                g.add_source(id, s);
+            }
         }
     }
     let messages = vec![format!("{} entities, {} links", g.entities.len(), links)];
@@ -487,7 +499,11 @@ fn graph_from_entries(
         }
         for l in imp.graph.links.values() {
             if let (Some(&a), Some(&b)) = (remap.get(&l.from), remap.get(&l.to)) {
-                total.add_link(a, b, &l.label, l.manual);
+                if let Some(id) = total.add_link(a, b, &l.label, l.manual) {
+                    for s in &l.sources {
+                        total.add_source(id, s.clone());
+                    }
+                }
             }
         }
         if max_x > f32::MIN {
@@ -672,6 +688,11 @@ fn graphml_maltego(g: &Graph) -> String {
         ));
         s.push_str(&prop("maltego.link.manual.type", "Label", &l.label));
         s.push_str(&prop("maltego.link.show-label", "Show Label", "0"));
+        if !l.sources.is_empty() {
+            let json = serde_json::to_string(&l.sources).unwrap_or_default();
+            s.push_str(&prop("mthreads.source", "Source", &l.sources_text()));
+            s.push_str(&prop(SOURCES_PROP, "Source data", &json));
+        }
         s.push_str(
             "          </mtg:Properties>\n        </mtg:MaltegoLink>\n      </data>\n    </edge>\n",
         );
@@ -807,7 +828,13 @@ mod tests {
             .unwrap()
             .props
             .insert("source".into(), "whois".into());
-        g.add_link(a, b, "announced by", false);
+        let source = crate::model::Source {
+            name: "To AS".into(),
+            via: "stat.ripe.net".into(),
+            last: "2027-01-02T02:07:14Z".into(),
+            ..Default::default()
+        };
+        g.add_link_from(a, b, "announced by", false, source);
         g.add_link(a, c, "contact", true);
         let types: HashMap<String, EntityType> = crate::model::builtin_types()
             .into_iter()
@@ -819,6 +846,9 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         assert_eq!(back.entities.len(), 3);
         assert_eq!(back.links.len(), 2);
+        let sources =
+            |g: &Graph| -> Vec<_> { g.links.values().map(|l| l.sources.clone()).collect() };
+        assert_eq!(sources(&back), sources(&g));
         let a2 = &back.entities[&back.find("Domain", "example.com").unwrap()];
         assert_eq!(a2.notes, "important");
         assert_eq!(a2.bookmark, Some(2));

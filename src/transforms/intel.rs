@@ -458,7 +458,14 @@ pub fn vt_resolutions(ctx: &Ctx, e: &Snap) -> R {
         .map(|x| {
             let ip = s(&x["attributes"]["ip_address"]);
             let ty = if ip.contains(':') { "IPv6" } else { "IPv4" };
-            Out::new(ty, ip, "Passive DNS").p("last_seen", s(&x["attributes"]["date"]))
+            let seen = x["attributes"]["date"]
+                .as_i64()
+                .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
+                .map(|t| t.format("last seen %Y-%m-%d").to_string())
+                .unwrap_or_default();
+            Out::new(ty, ip, "Passive DNS")
+                .p("last_seen", s(&x["attributes"]["date"]))
+                .dated(seen)
         })
         .collect())
 }
