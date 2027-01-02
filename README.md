@@ -77,6 +77,10 @@ Switch themes under **View → Appearance** (or the Settings tab). **Icons / Cir
 
 **macOS (Apple Silicon: M1 or newer, macOS 11 or later):** unzip `mthreads-…-macos-aarch64.zip` and drag `mThreads.app` into **Applications**. The app isn't notarized by Apple yet, so the first time you open it macOS says it "could not verify" mThreads. Click **Done**, then open **System Settings → Privacy & Security**, scroll down to the message about mThreads and click **Open Anyway**. You only need to do this once. (Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/mThreads.app`.) On an Intel Mac, build from source.
 
+| mThreads on a Mac | Hacker theme | The first-launch message: click **Done** |
+|---|---|---|
+| <img src="docs/screenshots/macos-graph.png" alt="mThreads on macOS in the Light theme, with a domain footprint of 53 entities" width="300"> | <img src="docs/screenshots/macos-person.png" alt="mThreads on macOS in the Hacker theme, showing a made-up person with a photo and social profiles" width="300"> | <img src="docs/screenshots/macos-first-launch.png" alt="macOS message: mThreads Not Opened. Apple could not verify mThreads is free of malware. Buttons: Move to Trash, Done" width="300"> |
+
 **Linux:**
 
 ```sh
